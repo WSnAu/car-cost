@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>车账本</title>
-  <meta name="theme-color" content="#1f6f5c">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -32,14 +33,14 @@
           <label class="field"><span id="amountLabel">金额 (元)</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00"></label>
           <label class="field"><span>里程表 (km)</span><input type="text" inputmode="numeric" name="odometer" placeholder="选填"></label>
           <p class="hint" id="odoHint"></p>
-          <label class="field switch" id="fullRow"><span>本次加满</span><input type="checkbox" name="full" checked></label>
+          <label class="field toggle" id="fullRow"><span>本次加满</span><input type="checkbox" name="full" checked><span class="switch" aria-hidden="true"></span></label>
           <label class="field"><span>备注</span><input type="text" name="note" placeholder="选填"></label>
         </div>
-        <p class="hint" id="fuelTip">油耗按“加满法”计算：两次加满之间的加油量 ÷ 行驶里程。</p>
+        <p class="hint" id="fuelTip">填单价、加油量、金额中的任意两项，第三项自动计算。油耗在“统计”页查看。</p>
 
         <button type="submit" class="btn primary" id="saveBtn">保存</button>
         <div class="row-btns" id="editBtns" hidden>
-          <button type="button" class="btn" id="cancelEdit">取消编辑</button>
+          <button type="button" class="btn" id="cancelEdit">取消</button>
           <button type="button" class="btn danger" id="deleteBtn">删除</button>
         </div>
       </form>
@@ -59,35 +60,48 @@
       <div class="kpis" id="kpis"></div>
       <div class="card"><h2>每月支出</h2><div id="monthChart"></div></div>
       <div class="card"><h2>分类支出</h2><div id="catList"></div></div>
-      <div class="card"><h2>油耗记录</h2><div id="fuelList"></div></div>
+      <div class="card"><h2>油耗</h2><div id="fuelSummary"></div><div id="fuelList"></div></div>
     </section>
 
     <!-- 设置 -->
     <section id="view-settings" class="view">
       <div class="card">
-        <label class="field"><span>车辆名称</span><input type="text" id="carName" placeholder="例如：我的车"></label>
+        <h2>车辆</h2>
+        <label class="field"><span>名称</span><input type="text" id="carName" placeholder="例如：我的车"></label>
       </div>
       <div class="card">
         <h2>数据备份</h2>
         <p class="hint" id="backupInfo"></p>
-        <button class="btn" id="exportJson">导出备份 (JSON)</button>
-        <button class="btn" id="importJson">从备份恢复</button>
+        <button class="row-btn" id="exportJson">导出备份 (JSON)</button>
+        <button class="row-btn" id="importJson">从备份恢复</button>
         <input type="file" id="importFile" accept=".json,application/json" hidden>
-        <button class="btn" id="exportCsv">导出表格 (CSV，可用 Excel 打开)</button>
+        <button class="row-btn" id="exportCsv">导出表格 (CSV)</button>
       </div>
       <div class="card">
         <h2>危险操作</h2>
-        <button class="btn danger" id="clearAll">清空全部数据</button>
+        <button class="row-btn danger" id="clearAll">清空全部数据</button>
       </div>
-      <p class="hint center">数据只保存在本机浏览器中，请定期导出备份。<br>v1.0</p>
+      <p class="footnote">数据只保存在本机浏览器中，请定期导出备份。<br>v1.1</p>
     </section>
   </main>
 
   <nav class="tabbar">
-    <button data-view="add" class="active"><span>✏️</span>记一笔</button>
-    <button data-view="list"><span>📋</span>明细</button>
-    <button data-view="stats"><span>📊</span>统计</button>
-    <button data-view="settings"><span>⚙️</span>设置</button>
+    <button data-view="add" class="active">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
+      记一笔
+    </button>
+    <button data-view="list">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle class="dot" cx="4.8" cy="6.5" r="1.2"/><circle class="dot" cx="4.8" cy="12" r="1.2"/><circle class="dot" cx="4.8" cy="17.5" r="1.2"/></svg>
+      明细
+    </button>
+    <button data-view="stats">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5h16"/><path d="M7 20.5v-5M12 20.5v-10M17 20.5v-15"/></svg>
+      统计
+    </button>
+    <button data-view="settings">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.2M16.2 7H20M4 12h3.2M11.2 12H20M4 17h10.2M18.2 17H20"/><circle cx="14.2" cy="7" r="2.1"/><circle cx="9.2" cy="12" r="2.1"/><circle cx="16.2" cy="17" r="2.1"/></svg>
+      设置
+    </button>
   </nav>
 
   <div id="toast" role="status" aria-live="polite"></div>

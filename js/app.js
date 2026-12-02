@@ -1,6 +1,6 @@
 import * as db from './db.js';
 import { TYPES, typeOf, isIncome } from './types.js';
-import { computeFuel, averageFuel } from './fuel.js';
+import { computeFuel, computeOverall, averageFuel } from './fuel.js';
 import { summarize, monthChartSVG } from './stats.js';
 import { saveFile, toJSON, parseJSON, toCSV } from './backup.js';
 
@@ -12,7 +12,7 @@ let records = [];
 let fuel = { segments: [], byId: new Map() };
 let currentType = 'fuel';
 let editing = null;          // 正在编辑的记录
-let edits = [];              // 金额/单价/升数 最近编辑顺序，用于自动换算
+let derived = 'liters';      // 当前由程序自动计算的字段：amount / price / liters
 
 // ---------- 工具 ----------
 const money = v => '¥' + (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -67,24 +67,29 @@ function updateOdoHint() {
   $('#odoHint').textContent = last ? `上次记录里程：${last.odometer} km（${last.date}）` : '';
 }
 
-// 金额 = 单价 × 升数：填任意两项，自动算出第三项
-['amount', 'price', 'liters'].forEach(k => F[k].addEventListener('input', () => {
+// 金额 = 单价 × 升数：任意改一个输入字段，就重算当前派生字段
+const FUEL_KEYS = ['amount', 'price', 'liters'];
+
+function recalcFuel() {
+  const v = { amount: num(F.amount.value), price: num(F.price.value), liters: num(F.liters.value) };
+  const [x, y] = FUEL_KEYS.filter(k => k !== derived);
+  if (!(v[x] > 0 && v[y] > 0)) return;
+  const out = derived === 'amount' ? v.price * v.liters
+    : derived === 'liters' ? v.amount / v.price
+    : v.amount / v.liters;
+  if (out > 0) F[derived].value = round(out);
+}
+
+FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   if (currentType !== 'fuel') return;
-  edits = edits.filter(x => x !== k).concat(k);
-  if (edits.length < 2) return;
-  const [a, b] = edits.slice(-2);
-  const target = ['amount', 'price', 'liters'].find(x => x !== a && x !== b);
-  const amount = num(F.amount.value), price = num(F.price.value), liters = num(F.liters.value);
-  let v = null;
-  if (target === 'amount' && price > 0 && liters > 0) v = round(price * liters);
-  if (target === 'liters' && amount > 0 && price > 0) v = round(amount / price);
-  if (target === 'price' && amount > 0 && liters > 0) v = round(amount / liters);
-  if (v !== null) F[target].value = v;
+  // 手动改了自动算出的那个字段，它就变成输入，改由剩下的字段自动计算
+  if (k === derived) derived = k === 'liters' ? 'amount' : 'liters';
+  recalcFuel();
 }));
 
 function resetForm() {
   editing = null;
-  edits = [];
+  derived = 'liters';
   form.reset();
   F.date.value = today();
   F.full.checked = true;
@@ -97,7 +102,9 @@ function startEdit(id) {
   const r = records.find(x => x.id === id);
   if (!r) return;
   editing = r;
-  edits = [];
+  // 编辑已有记录时先确定谁是派生字段：默认单价和金额是输入、升数是派生，
+  // 这样只改单价（补录错误）也会重算升数；缺单价时反过来。
+  derived = r.price > 0 ? 'liters' : 'price';
   form.reset();
   F.date.value = r.date;
   F.amount.value = r.amount;
@@ -203,6 +210,9 @@ function renderList() {
 // ---------- 统计 ----------
 $('#yearSel').addEventListener('change', renderStats);
 
+const fuelStat = (label, value, sub) =>
+  `<div class="fuel-stat"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
+
 function renderStats() {
   const years = [...new Set([today().slice(0, 4), ...records.map(r => r.date.slice(0, 4))])].sort().reverse();
   const sel = $('#yearSel');
@@ -212,11 +222,12 @@ function renderStats() {
   const s = summarize(records, year);
   const segs = fuel.segments.filter(x => x.date.startsWith(year));
   const avg = averageFuel(segs);
+  const est = computeOverall(records.filter(r => r.date.startsWith(year)));
   $('#kpis').innerHTML = [
     ['总支出', money(s.expense), ''],
     ['顺风车收入', money(s.income), ''],
     ['净支出', money(s.expense - s.income), ''],
-    ['平均油耗', avg ? avg.l100.toFixed(2) + ' L' : '—', avg ? `每百公里 · 油费 ¥${avg.costPerKm.toFixed(2)}/km` : '需至少两次加满'],
+    ['平均油耗', avg ? avg.l100.toFixed(2) + ' L' : '—', avg ? `加满法 · ¥${avg.costPerKm.toFixed(2)}/km` : '需两次加满'],
   ].map(([a, b, c]) => `<div class="kpi"><div>${a}</div><div>${b}</div><div>${c}</div></div>`).join('');
 
   $('#monthChart').innerHTML = s.expense ? monthChartSVG(s.months) : '<div class="empty">本年暂无支出</div>';
@@ -228,11 +239,23 @@ function renderStats() {
       <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div></div>`;
   }).join('') : '<div class="empty">本年暂无支出</div>';
 
+  $('#fuelSummary').innerHTML = `<div class="fuel-summary">${
+    fuelStat('加满法平均',
+      avg ? `${avg.l100.toFixed(2)}<small> L/100km</small>` : '—',
+      avg ? `¥${avg.costPerKm.toFixed(2)}/km · ${segs.length} 段` : '需两次加满')
+  }${
+    fuelStat('累计估算',
+      est ? `${est.l100.toFixed(2)}<small> L/100km</small>` : '—',
+      est ? `${est.distance.toLocaleString('zh-CN')} km · ${est.count} 次加油` : '需至少两次加油')
+  }</div>${est && est.distance < 1500
+    ? '<p class="hint">累计法里程较短时误差较大，偶尔勾选一次“本次加满”即可用加满法精确计算。</p>'
+    : ''}`;
+
   $('#fuelList').innerHTML = segs.length
     ? `<table><tr><th>加满日期</th><th>里程</th><th>油量</th><th>L/100km</th><th>¥/km</th></tr>${
         segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance}</td><td>${round(x.liters)}</td><td>${x.l100.toFixed(2)}</td><td>${x.costPerKm.toFixed(2)}</td></tr>`).join('')
       }</table>`
-    : '<p class="hint">加油时填写里程表并勾选“本次加满”，两次加满后即可算出油耗。</p>';
+    : '<p class="hint">还没有完整的加满区间：两次勾选“本次加满”后，即可精确计算每一段油耗。</p>';
 }
 
 // ---------- 设置与备份 ----------

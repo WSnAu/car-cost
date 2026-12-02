@@ -1,5 +1,5 @@
 // 离线缓存：网络优先，断网时用缓存。发布新版本时修改 CACHE 版本号。
-const CACHE = 'car-cost-v1';
+const CACHE = 'car-cost-v2';
 const ASSETS = [
   './', './index.html', './manifest.json', './css/style.css',
   './js/app.js', './js/db.js', './js/types.js', './js/fuel.js', './js/stats.js', './js/backup.js',

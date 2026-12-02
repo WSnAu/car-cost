@@ -34,3 +34,38 @@ export function averageFuel(segments) {
   const cost = segments.reduce((a, s) => a + s.cost, 0);
   return { distance, liters, cost, l100: liters / distance * 100, costPerKm: cost / distance };
 }
+
+// 累计估算法：没有“加满”标记时，用一段连续加油的总升数 ÷ 总里程估算平均油耗。
+// 与加满法的区别：加满法能给出每段精确油耗，累计法只能给区间平均。
+// 误差来自首末两次加油时油箱液位差（不超过一箱油），里程越长越准。
+// 里程表回退（换车、表归零）时按新的一段链计算，避免里程差为负。
+export function computeOverall(records) {
+  const list = records
+    .filter(r => r.type === 'fuel' && r.odometer > 0 && r.liters > 0)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+
+  let distance = 0, liters = 0, cost = 0, count = 0;
+  let chain = [];
+  const flush = () => {
+    if (chain.length >= 2) {
+      const d = chain[chain.length - 1].odometer - chain[0].odometer;
+      if (d > 0) {
+        // 不含区间首次加油，避免把加油前的油箱余量算进消耗
+        for (let i = 1; i < chain.length; i++) {
+          liters += chain[i].liters;
+          cost += chain[i].amount;
+          count += 1;
+        }
+        distance += d;
+      }
+    }
+    chain = [];
+  };
+  for (const r of list) {
+    if (chain.length && r.odometer < chain[chain.length - 1].odometer) flush();
+    chain.push(r);
+  }
+  flush();
+  if (!distance) return null;
+  return { distance, liters, cost, count, l100: liters / distance * 100, costPerKm: cost / distance };
+}
