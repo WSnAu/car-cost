@@ -1,5 +1,5 @@
-// 离线缓存：网络优先，断网时用缓存。发布新版本时修改 CACHE 版本号。
-const CACHE = 'car-cost-v2';
+// 离线缓存：缓存优先，冷启动秒开；发布新版本时修改 CACHE 版本号即可后台更新。
+const CACHE = 'car-cost-v3';
 const ASSETS = [
   './', './index.html', './manifest.json', './css/style.css',
   './js/app.js', './js/db.js', './js/types.js', './js/fuel.js', './js/stats.js', './js/backup.js',
@@ -22,11 +22,17 @@ self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   e.respondWith(
-    fetch(req)
-      .then(res => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then(c => c.put(req, copy)); }
-        return res;
-      })
-      .catch(() => caches.match(req, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
+    caches.match(req, { ignoreSearch: true }).then(cached => {
+      if (cached) return cached;
+      return fetch(req)
+        .then(res => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then(c => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match('./index.html'));
+    })
   );
 });

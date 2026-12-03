@@ -1,5 +1,5 @@
 import * as db from './db.js';
-import { TYPES, typeOf, isIncome } from './types.js';
+import { TYPES, typeOf, isIncome, iconSVG } from './types.js';
 import { computeFuel, computeOverall, averageFuel } from './fuel.js';
 import { summarize, monthChartSVG } from './stats.js';
 import { saveFile, toJSON, parseJSON, toCSV } from './backup.js';
@@ -11,11 +11,18 @@ const F = form.elements;
 let records = [];
 let fuel = { segments: [], byId: new Map() };
 let currentType = 'fuel';
+let activeView = 'add';
+let filterType = '';
+let selectedYear = null;
+let selectedMonth = -1;
+let lastSummary = null;
+let dirty = { list: true, stats: true };
 let editing = null;          // 正在编辑的记录
 let derived = 'liters';      // 当前由程序自动计算的字段：amount / price / liters
 
 // ---------- 工具 ----------
 const money = v => '¥' + (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const moneyNum = v => (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = v => { const n = parseFloat(String(v).trim().replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -34,37 +41,59 @@ function toast(msg) {
 // ---------- 页面切换 ----------
 const TITLES = { add: '记一笔', list: '明细', stats: '统计', settings: '设置' };
 function show(view) {
+  activeView = view;
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   $('#title').textContent = view === 'add' && editing ? '编辑记录' : TITLES[view];
+  if (view === 'list' && dirty.list) { renderList(); dirty.list = false; }
+  if (view === 'stats' && dirty.stats) { renderStats(); dirty.stats = false; }
+  if (view === 'settings') renderMetaStrip();
   window.scrollTo(0, 0);
 }
-document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => show(b.dataset.view)));
+document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => { b.blur(); show(b.dataset.view); }));
 
 // ---------- 记账表单 ----------
 $('#typeGrid').innerHTML = TYPES.map(t =>
-  `<button type="button" data-type="${t.id}"><span>${t.icon}</span>${t.label}</button>`).join('');
+  `<button type="button" data-type="${t.id}" style="--c:${t.color}"><span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
+).join('');
 $('#typeGrid').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (b) setType(b.dataset.type);
 });
 
+function updateDerivedBadges() {
+  const isFuel = currentType === 'fuel';
+  ['amount', 'price', 'liters'].forEach(k => {
+    const el = $('#badge-' + k);
+    if (el) el.hidden = !(isFuel && derived === k);
+  });
+}
+
 function setType(type) {
   currentType = type;
+  const t = typeOf(type);
   document.querySelectorAll('#typeGrid button').forEach(b => b.classList.toggle('active', b.dataset.type === type));
   const isFuel = type === 'fuel';
   $('#fuelFields').hidden = !isFuel;
   $('#fullRow').hidden = !isFuel;
   $('#fuelTip').hidden = !isFuel;
   F.odometer.placeholder = isFuel ? '必填' : '选填';
-  $('#amountLabel').textContent = typeOf(type).income ? '收入金额 (元)' : '金额 (元)';
+  $('#amountLabel').textContent = t.income ? '收入金额 (元)' : '支出金额 (元)';
+  $('#amountBox').classList.toggle('is-income', !!t.income);
+  updateDerivedBadges();
   updateOdoHint();
 }
 
 function updateOdoHint() {
   const last = records.filter(r => r.odometer > 0 && (!editing || r.id !== editing.id))
     .sort((a, b) => b.odometer - a.odometer)[0];
-  $('#odoHint').textContent = last ? `上次记录里程：${last.odometer} km（${last.date}）` : '';
+  const hint = $('#odoHint');
+  if (last) {
+    hint.textContent = `上次 ${last.odometer}`;
+    hint.hidden = false;
+  } else {
+    hint.hidden = true;
+  }
 }
 
 // 金额 = 单价 × 升数：任意改一个输入字段，就重算当前派生字段
@@ -82,8 +111,10 @@ function recalcFuel() {
 
 FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   if (currentType !== 'fuel') return;
-  // 手动改了自动算出的那个字段，它就变成输入，改由剩下的字段自动计算
-  if (k === derived) derived = k === 'liters' ? 'amount' : 'liters';
+  if (k === derived) {
+    derived = k === 'liters' ? 'amount' : 'liters';
+    updateDerivedBadges();
+  }
   recalcFuel();
 }));
 
@@ -94,7 +125,7 @@ function resetForm() {
   F.date.value = today();
   F.full.checked = true;
   $('#editBtns').hidden = true;
-  $('#saveBtn').textContent = '保存';
+  $('#saveBtn').textContent = '保存记录';
   setType(currentType);
 }
 
@@ -102,8 +133,6 @@ function startEdit(id) {
   const r = records.find(x => x.id === id);
   if (!r) return;
   editing = r;
-  // 编辑已有记录时先确定谁是派生字段：默认单价和金额是输入、升数是派生，
-  // 这样只改单价（补录错误）也会重算升数；缺单价时反过来。
   derived = r.price > 0 ? 'liters' : 'price';
   form.reset();
   F.date.value = r.date;
@@ -124,7 +153,7 @@ form.addEventListener('submit', async e => {
   const amount = num(F.amount.value);
   const odometer = num(F.odometer.value);
   if (!F.date.value) return toast('请选择日期');
-  if (!(amount > 0)) return toast('请输入金额');
+  if (!(amount > 0)) return toast('请输入有效金额');
   if (odometer !== null && odometer < 0) return toast('里程不能为负数');
 
   const rec = {
@@ -143,7 +172,7 @@ form.addEventListener('submit', async e => {
     if (!rec.price && rec.liters > 0) rec.price = round(amount / rec.liters);
     rec.full = F.full.checked;
     if (!(rec.liters > 0)) return toast('请填写单价或加油量');
-    if (!(rec.odometer > 0)) return toast('加油需要填写里程表读数，用于计算油耗');
+    if (!(rec.odometer > 0)) return toast('加油需填写里程表读数以计算油耗');
   }
 
   await db.put(rec);
@@ -165,19 +194,35 @@ $('#deleteBtn').addEventListener('click', async () => {
 });
 
 // ---------- 明细 ----------
-$('#filter').innerHTML = '<option value="">全部类型</option>' +
-  TYPES.map(t => `<option value="${t.id}">${t.icon} ${t.label}</option>`).join('');
-$('#filter').addEventListener('change', renderList);
+function renderFilterBar() {
+  const pills = [{ id: '', label: '全部' }, ...TYPES.map(t => ({ id: t.id, label: t.label }))];
+  $('#filterBar').innerHTML = pills.map(p =>
+    `<button type="button" class="pill${filterType === p.id ? ' active' : ''}" data-filter="${p.id}" role="tab" aria-selected="${filterType === p.id}">${p.label}</button>`
+  ).join('');
+}
+renderFilterBar();
+
+$('#filterBar').addEventListener('click', e => {
+  const b = e.target.closest('button[data-filter]');
+  if (!b) return;
+  filterType = b.dataset.filter;
+  $('#filterBar').querySelectorAll('.pill').forEach(p => {
+    const active = p.dataset.filter === filterType;
+    p.classList.toggle('active', active);
+    p.setAttribute('aria-selected', active);
+  });
+  renderList();
+});
+
 $('#list').addEventListener('click', e => {
   const b = e.target.closest('.item');
   if (b) startEdit(b.dataset.id);
 });
 
 function renderList() {
-  const type = $('#filter').value;
-  const list = type ? records.filter(r => r.type === type) : records;
+  const list = filterType ? records.filter(r => r.type === filterType) : records;
   if (!list.length) {
-    $('#list').innerHTML = `<div class="empty">${records.length ? '没有该类型的记录' : '还没有记录，去“记一笔”添加吧'}</div>`;
+    $('#list').innerHTML = `<div class="empty">${records.length ? '该分类下暂无记录' : '还没有记录，去“记一笔”开始记录吧'}</div>`;
     return;
   }
   const groups = new Map();
@@ -190,17 +235,27 @@ function renderList() {
   for (const [k, rs] of groups) {
     const out = rs.filter(r => !isIncome(r)).reduce((a, r) => a + r.amount, 0);
     const inc = rs.filter(isIncome).reduce((a, r) => a + r.amount, 0);
-    html += `<div class="month-head"><b>${k.slice(0, 4)}年${Number(k.slice(5))}月</b><span>支出 ${money(out)}${inc ? ' · 收入 ' + money(inc) : ''}</span></div><div class="group">`;
+    html += `<div class="month-head"><b>${k.slice(0, 4)}年${Number(k.slice(5))}月</b><span class="month-sum">支出 ${money(out)}${inc ? ` · <em>收入 ${money(inc)}</em>` : ''}</span></div><div class="group">`;
     for (const r of rs) {
       const t = typeOf(r.type);
       const seg = fuel.byId.get(r.id);
       const sub = [r.date.slice(5)];
-      if (r.type === 'fuel') sub.push(`${r.liters}L${r.full ? ' 加满' : ''}`);
-      if (seg) sub.push(`${seg.l100.toFixed(2)} L/100km`);
-      if (r.odometer) sub.push(`${r.odometer}km`);
-      html += `<button class="item" data-id="${esc(r.id)}"><span class="ico">${t.icon}</span>
-        <div class="mid"><div>${esc(r.note || t.label)}</div><div>${esc(sub.join(' · '))}</div></div>
-        <span class="amt ${isIncome(r) ? 'in' : ''}">${isIncome(r) ? '+' : '-'}${money(r.amount)}</span></button>`;
+      if (r.type === 'fuel') {
+        sub.push(`${r.liters}L${r.full ? ' 满' : ''}`);
+        if (seg) sub.push(`${seg.l100.toFixed(2)} L/100km`);
+      } else {
+        if (r.note) sub.unshift(t.label);
+        if (r.odometer) sub.push(`${r.odometer}km`);
+      }
+      html += `<button type="button" class="item" data-id="${esc(r.id)}">
+        <span class="ico" style="--c:${t.color}">${iconSVG(t)}</span>
+        <div class="mid">
+          <div class="item-title">${esc(r.note || t.label)}</div>
+          <div class="item-sub">${esc(sub.join(' · '))}</div>
+        </div>
+        <span class="amt${isIncome(r) ? ' in' : ''}">${isIncome(r) ? '+' : '-'}${money(r.amount)}</span>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>`;
     }
     html += '</div>';
   }
@@ -208,36 +263,104 @@ function renderList() {
 }
 
 // ---------- 统计 ----------
-$('#yearSel').addEventListener('change', renderStats);
+function getYears() {
+  return [...new Set([today().slice(0, 4), ...records.map(r => r.date.slice(0, 4))])].sort().reverse();
+}
+
+$('#yearPrev').addEventListener('click', () => {
+  const years = getYears();
+  const idx = years.indexOf(selectedYear);
+  if (idx >= 0 && idx < years.length - 1) {
+    selectedYear = years[idx + 1];
+    selectedMonth = -1;
+    renderStats();
+  }
+});
+
+$('#yearNext').addEventListener('click', () => {
+  const years = getYears();
+  const idx = years.indexOf(selectedYear);
+  if (idx > 0) {
+    selectedYear = years[idx - 1];
+    selectedMonth = -1;
+    renderStats();
+  }
+});
+
+$('#monthChart').addEventListener('click', e => {
+  const hit = e.target.closest('.bar-hit');
+  if (!hit || !lastSummary) return;
+  const m = Number(hit.dataset.month);
+  selectedMonth = selectedMonth === m ? -1 : m;
+  renderMonthChart();
+});
+
+function renderMonthChart() {
+  if (!lastSummary || !lastSummary.expense) {
+    $('#chartReadout').textContent = '';
+    $('#monthChart').innerHTML = '<div class="empty compact">本年暂无支出</div>';
+    return;
+  }
+  const months = lastSummary.months;
+  let active = selectedMonth;
+  if (active < 0) {
+    // 默认高亮支出最高的月份
+    let maxV = 0;
+    months.forEach((m, i) => { if (m.expense > maxV) { maxV = m.expense; active = i; } });
+  }
+  const mData = months[active];
+  $('#chartReadout').innerHTML = `<strong>${active + 1}月</strong> ${money(mData.expense)}`;
+  $('#monthChart').innerHTML = monthChartSVG(months, active);
+}
 
 const fuelStat = (label, value, sub) =>
   `<div class="fuel-stat"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub}</div></div>`;
 
 function renderStats() {
-  const years = [...new Set([today().slice(0, 4), ...records.map(r => r.date.slice(0, 4))])].sort().reverse();
-  const sel = $('#yearSel');
-  const year = years.includes(sel.value) ? sel.value : years[0];
-  sel.innerHTML = years.map(y => `<option value="${y}"${y === year ? ' selected' : ''}>${y} 年</option>`).join('');
+  const years = getYears();
+  if (!selectedYear || !years.includes(selectedYear)) selectedYear = years[0];
+  const year = selectedYear;
+  const yIdx = years.indexOf(year);
+  $('#yearLabel').textContent = `${year} 年`;
+  $('#yearPrev').disabled = yIdx >= years.length - 1;
+  $('#yearNext').disabled = yIdx <= 0;
 
   const s = summarize(records, year);
+  lastSummary = s;
   const segs = fuel.segments.filter(x => x.date.startsWith(year));
   const avg = averageFuel(segs);
   const est = computeOverall(records.filter(r => r.date.startsWith(year)));
-  $('#kpis').innerHTML = [
-    ['总支出', money(s.expense), ''],
-    ['顺风车收入', money(s.income), ''],
-    ['净支出', money(s.expense - s.income), ''],
-    ['平均油耗', avg ? avg.l100.toFixed(2) + ' L' : '—', avg ? `加满法 · ¥${avg.costPerKm.toFixed(2)}/km` : '需两次加满'],
-  ].map(([a, b, c]) => `<div class="kpi"><div>${a}</div><div>${b}</div><div>${c}</div></div>`).join('');
+  const net = s.expense - s.income;
 
-  $('#monthChart').innerHTML = s.expense ? monthChartSVG(s.months) : '<div class="empty">本年暂无支出</div>';
+  $('#heroCard').innerHTML = `
+    <div class="hero">
+      <div class="hero-top">
+        <div>
+          <div class="hero-label">${year} 年净支出</div>
+          <div class="hero-val"><span>¥</span>${moneyNum(net)}</div>
+        </div>
+        ${avg ? `<div class="hero-pill"><span>${avg.l100.toFixed(2)}</span><small>L/100km</small></div>` : ''}
+      </div>
+      <div class="hero-grid">
+        <div class="hero-cell"><span>总支出</span><b>${money(s.expense)}</b></div>
+        <div class="hero-cell"><span>顺风车收入</span><b class="inc">${s.income > 0 ? '+' : ''}${money(s.income)}</b></div>
+        <div class="hero-cell"><span>油费成本</span><b>${avg ? `¥${avg.costPerKm.toFixed(2)}/km` : '—'}</b></div>
+      </div>
+    </div>`;
+
+  renderMonthChart();
 
   const cats = Object.entries(s.byType).sort((a, b) => b[1] - a[1]);
   $('#catList').innerHTML = cats.length ? cats.map(([id, v]) => {
     const t = typeOf(id), pct = v / s.expense * 100;
-    return `<div class="cat"><div class="top"><span>${t.icon} ${t.label}</span><span>${money(v)} · ${pct.toFixed(1)}%</span></div>
-      <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div></div>`;
-  }).join('') : '<div class="empty">本年暂无支出</div>';
+    return `<div class="cat">
+      <div class="top">
+        <span class="cat-name"><span class="cat-dot" style="background:${t.color}"></span>${t.label}</span>
+        <span class="cat-val"><b>${money(v)}</b><em>${pct.toFixed(1)}%</em></span>
+      </div>
+      <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%;background:${t.color}"></div></div>
+    </div>`;
+  }).join('') : '<div class="empty compact">本年暂无支出</div>';
 
   $('#fuelSummary').innerHTML = `<div class="fuel-summary">${
     fuelStat('加满法平均',
@@ -248,27 +371,55 @@ function renderStats() {
       est ? `${est.l100.toFixed(2)}<small> L/100km</small>` : '—',
       est ? `${est.distance.toLocaleString('zh-CN')} km · ${est.count} 次加油` : '需至少两次加油')
   }</div>${est && est.distance < 1500
-    ? '<p class="hint">累计法里程较短时误差较大，偶尔勾选一次“本次加满”即可用加满法精确计算。</p>'
+    ? '<p class="hint inner-hint">累计法里程较短时误差较大，偶尔勾选一次“本次加满”即可精确计算。</p>'
     : ''}`;
 
   $('#fuelList').innerHTML = segs.length
-    ? `<table><tr><th>加满日期</th><th>里程</th><th>油量</th><th>L/100km</th><th>¥/km</th></tr>${
-        segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance}</td><td>${round(x.liters)}</td><td>${x.l100.toFixed(2)}</td><td>${x.costPerKm.toFixed(2)}</td></tr>`).join('')
-      }</table>`
-    : '<p class="hint">还没有完整的加满区间：两次勾选“本次加满”后，即可精确计算每一段油耗。</p>';
+    ? `<table><thead><tr><th>日期</th><th>里程</th><th>油量</th><th>L/100km</th><th>¥/km</th></tr></thead><tbody>${
+        segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance}km</td><td>${round(x.liters)}L</td><td class="strong">${x.l100.toFixed(2)}</td><td>¥${x.costPerKm.toFixed(2)}</td></tr>`).join('')
+      }</tbody></table>`
+    : '<p class="hint inner-hint">两次勾选“本次加满”后，此处会显示每一段精确油耗。</p>';
 }
 
 // ---------- 设置与备份 ----------
+function renderCarBadge(name) {
+  const b = $('#carBadge');
+  if (name) {
+    b.textContent = name;
+    b.hidden = false;
+  } else {
+    b.hidden = true;
+  }
+}
+
+function renderMetaStrip() {
+  const maxOdo = records.reduce((m, r) => (r.odometer > m ? r.odometer : m), 0);
+  $('#metaStrip').innerHTML = `
+    <div><span>累计记录</span><b>${records.length} 笔</b></div>
+    <div><span>最新里程</span><b>${maxOdo ? maxOdo.toLocaleString('zh-CN') + ' km' : '—'}</b></div>
+  `;
+}
+
 $('#carName').addEventListener('change', async e => {
-  await db.setMeta('carName', e.target.value.trim());
-  toast('已保存');
+  const v = e.target.value.trim();
+  await db.setMeta('carName', v);
+  renderCarBadge(v);
+  toast('已保存车辆名称');
 });
 
 async function renderBackupInfo() {
   const t = await db.getMeta('lastBackup');
-  $('#backupInfo').textContent = t
-    ? `上次导出备份：${new Date(t).toLocaleString('zh-CN')}`
-    : '尚未导出过备份。建议每月导出一次，存到“文件”App 或 iCloud。';
+  const el = $('#backupInfo');
+  if (!t) {
+    el.className = 'backup-status warn';
+    el.textContent = '尚未导出过备份，建议每月导出一次存至“文件”或 iCloud';
+    return;
+  }
+  const days = Math.floor((Date.now() - t) / 86400000);
+  el.className = days >= 30 ? 'backup-status warn' : 'backup-status ok';
+  el.textContent = days >= 30
+    ? `距上次备份已过 ${days} 天，建议尽快导出备份`
+    : `上次备份：${new Date(t).toLocaleString('zh-CN')}`;
 }
 
 const stamp = () => today().replace(/-/g, '');
@@ -293,7 +444,11 @@ $('#importFile').addEventListener('change', async e => {
     const { records: recs, settings } = parseJSON(await file.text());
     if (!confirm(`备份中有 ${recs.length} 条记录。恢复后将替换当前全部 ${records.length} 条记录，确定继续？`)) return;
     await db.replaceAll(recs);
-    if (settings.carName !== undefined) { await db.setMeta('carName', settings.carName); $('#carName').value = settings.carName; }
+    if (settings.carName !== undefined) {
+      await db.setMeta('carName', settings.carName);
+      $('#carName').value = settings.carName;
+      renderCarBadge(settings.carName);
+    }
     await refresh();
     toast(`已恢复 ${recs.length} 条记录`);
   } catch (err) {
@@ -314,17 +469,23 @@ $('#clearAll').addEventListener('click', async () => {
 async function refresh() {
   records = (await db.getAll()).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
   fuel = computeFuel(records);
-  renderList();
-  renderStats();
+  dirty.list = true;
+  dirty.stats = true;
+  if (activeView === 'list') { renderList(); dirty.list = false; }
+  if (activeView === 'stats') { renderStats(); dirty.stats = false; }
+  if (activeView === 'settings') renderMetaStrip();
   updateOdoHint();
 }
 
 (async () => {
   resetForm();
-  $('#carName').value = (await db.getMeta('carName')) || '';
+  const carName = (await db.getMeta('carName')) || '';
+  $('#carName').value = carName;
+  renderCarBadge(carName);
   renderBackupInfo();
   await refresh();
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const isLocal = location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+  if ('serviceWorker' in navigator && !isLocal) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 })();

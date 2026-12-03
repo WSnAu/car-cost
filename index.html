@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>车账本</title>
-  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -16,7 +16,12 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header class="topbar"><h1 id="title">记一笔</h1></header>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <h1 id="title">记一笔</h1>
+      <span class="car-badge" id="carBadge" hidden></span>
+    </div>
+  </header>
 
   <main>
     <!-- 记账 -->
@@ -24,21 +29,57 @@
       <form id="form" autocomplete="off" novalidate>
         <div class="type-grid" id="typeGrid"></div>
 
-        <div class="card">
-          <label class="field"><span>日期</span><input type="date" name="date" required></label>
-          <div id="fuelFields">
-            <label class="field"><span>单价 (元/升)</span><input type="text" inputmode="decimal" name="price" placeholder="0.00"></label>
-            <label class="field"><span>加油量 (升)</span><input type="text" inputmode="decimal" name="liters" placeholder="0.00"></label>
-          </div>
-          <label class="field"><span id="amountLabel">金额 (元)</span><input type="text" inputmode="decimal" name="amount" placeholder="0.00"></label>
-          <label class="field"><span>里程表 (km)</span><input type="text" inputmode="numeric" name="odometer" placeholder="选填"></label>
-          <p class="hint" id="odoHint"></p>
-          <label class="field toggle" id="fullRow"><span>本次加满</span><input type="checkbox" name="full" checked><span class="switch" aria-hidden="true"></span></label>
-          <label class="field"><span>备注</span><input type="text" name="note" placeholder="选填"></label>
-        </div>
-        <p class="hint" id="fuelTip">填单价、加油量、金额中的任意两项，第三项自动计算。油耗在“统计”页查看。</p>
+        <div class="card form-card">
+          <label class="amount-box" id="amountBox">
+            <div class="amount-head">
+              <span id="amountLabel">金额 (元)</span>
+              <span class="auto-tag" id="badge-amount" hidden>自动计算</span>
+            </div>
+            <div class="amount-input-row">
+              <span class="currency">¥</span>
+              <input type="text" inputmode="decimal" name="amount" placeholder="0.00" aria-label="金额">
+            </div>
+          </label>
 
-        <button type="submit" class="btn primary" id="saveBtn">保存</button>
+          <div class="fuel-pair" id="fuelFields">
+            <label class="pair-cell">
+              <div class="cell-head"><span>单价 (元/升)</span><span class="auto-tag" id="badge-price" hidden>自动</span></div>
+              <input type="text" inputmode="decimal" name="price" placeholder="0.00">
+            </label>
+            <label class="pair-cell">
+              <div class="cell-head"><span>加油量 (升)</span><span class="auto-tag" id="badge-liters" hidden>自动</span></div>
+              <input type="text" inputmode="decimal" name="liters" placeholder="0.00">
+            </label>
+          </div>
+
+          <label class="field">
+            <span>日期</span>
+            <input type="date" name="date" required>
+          </label>
+
+          <label class="field odo-field">
+            <div class="odo-label">
+              <span>里程表 (km)</span>
+              <span class="odo-chip" id="odoHint" hidden></span>
+            </div>
+            <input type="text" inputmode="numeric" name="odometer" placeholder="必填">
+          </label>
+
+          <label class="field toggle" id="fullRow">
+            <span>本次加满</span>
+            <input type="checkbox" name="full" checked>
+            <span class="switch" aria-hidden="true"></span>
+          </label>
+
+          <label class="field">
+            <span>备注</span>
+            <input type="text" name="note" placeholder="选填，如油站或项目">
+          </label>
+        </div>
+
+        <p class="hint form-tip" id="fuelTip">填单价、加油量、金额中任意两项，第三项自动联动计算</p>
+
+        <button type="submit" class="btn primary" id="saveBtn">保存记录</button>
         <div class="row-btns" id="editBtns" hidden>
           <button type="button" class="btn" id="cancelEdit">取消</button>
           <button type="button" class="btn danger" id="deleteBtn">删除</button>
@@ -48,59 +89,105 @@
 
     <!-- 明细 -->
     <section id="view-list" class="view">
-      <div class="toolbar">
-        <select id="filter" aria-label="按类型筛选"></select>
-      </div>
+      <div class="pill-bar" id="filterBar" role="tablist" aria-label="按类型筛选"></div>
       <div id="list"></div>
     </section>
 
     <!-- 统计 -->
     <section id="view-stats" class="view">
-      <div class="toolbar"><select id="yearSel" aria-label="选择年份"></select></div>
-      <div class="kpis" id="kpis"></div>
-      <div class="card"><h2>每月支出</h2><div id="monthChart"></div></div>
-      <div class="card"><h2>分类支出</h2><div id="catList"></div></div>
-      <div class="card"><h2>油耗</h2><div id="fuelSummary"></div><div id="fuelList"></div></div>
+      <div class="year-nav" id="yearNav">
+        <button type="button" class="year-btn" id="yearPrev" aria-label="上一年">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <span class="year-label" id="yearLabel">2026 年</span>
+        <button type="button" class="year-btn" id="yearNext" aria-label="下一年">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      <div id="heroCard"></div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>每月支出</h2>
+          <span class="chart-readout" id="chartReadout"></span>
+        </div>
+        <div id="monthChart"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>分类支出</h2></div>
+        <div id="catList"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>油耗分析</h2></div>
+        <div id="fuelSummary"></div>
+        <div id="fuelList"></div>
+      </div>
     </section>
 
     <!-- 设置 -->
     <section id="view-settings" class="view">
       <div class="card">
-        <h2>车辆</h2>
-        <label class="field"><span>名称</span><input type="text" id="carName" placeholder="例如：我的车"></label>
+        <div class="card-head"><h2>车辆信息</h2></div>
+        <label class="field">
+          <span>车辆名称</span>
+          <input type="text" id="carName" placeholder="例如：Model Y / 雅阁">
+        </label>
+        <div class="meta-strip" id="metaStrip"></div>
       </div>
+
       <div class="card">
-        <h2>数据备份</h2>
-        <p class="hint" id="backupInfo"></p>
-        <button class="row-btn" id="exportJson">导出备份 (JSON)</button>
-        <button class="row-btn" id="importJson">从备份恢复</button>
+        <div class="card-head"><h2>数据与备份</h2></div>
+        <div class="backup-status" id="backupInfo"></div>
+        <button type="button" class="row-btn" id="exportJson">
+          <span class="row-ico" style="--c:#2563eb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>
+          <span class="row-body"><b>导出备份 (JSON)</b><small>完整记录与设置，可用于换机恢复</small></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+        <button type="button" class="row-btn" id="importJson">
+          <span class="row-ico" style="--c:#059669"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></span>
+          <span class="row-body"><b>从备份恢复</b><small>导入之前导出的 JSON 备份文件</small></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
         <input type="file" id="importFile" accept=".json,application/json" hidden>
-        <button class="row-btn" id="exportCsv">导出表格 (CSV)</button>
+        <button type="button" class="row-btn" id="exportCsv">
+          <span class="row-ico" style="--c:#7c3aed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M10 9H8"/></svg></span>
+          <span class="row-body"><b>导出表格 (CSV)</b><small>兼容 Excel / Numbers 进一步分析</small></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
       </div>
+
       <div class="card">
-        <h2>危险操作</h2>
-        <button class="row-btn danger" id="clearAll">清空全部数据</button>
+        <div class="card-head"><h2>危险操作</h2></div>
+        <button type="button" class="row-btn danger" id="clearAll">
+          <span class="row-ico" style="--c:#dc2626"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 16 4v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/></svg></span>
+          <span class="row-body"><b>清空全部数据</b><small>永久删除本机所有用车记录</small></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
       </div>
-      <p class="footnote">数据只保存在本机浏览器中，请定期导出备份。<br>v1.1</p>
+
+      <p class="footnote">数据仅存储于本机浏览器，建议定期导出备份 · v1.2</p>
     </section>
   </main>
 
-  <nav class="tabbar">
+  <nav class="tabbar" aria-label="主导航">
     <button data-view="add" class="active">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
-      记一笔
+      <span>记一笔</span>
     </button>
     <button data-view="list">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle class="dot" cx="4.8" cy="6.5" r="1.2"/><circle class="dot" cx="4.8" cy="12" r="1.2"/><circle class="dot" cx="4.8" cy="17.5" r="1.2"/></svg>
-      明细
+      <span>明细</span>
     </button>
     <button data-view="stats">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5h16"/><path d="M7 20.5v-5M12 20.5v-10M17 20.5v-15"/></svg>
-      统计
+      <span>统计</span>
     </button>
     <button data-view="settings">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.2M16.2 7H20M4 12h3.2M11.2 12H20M4 17h10.2M18.2 17H20"/><circle cx="14.2" cy="7" r="2.1"/><circle cx="9.2" cy="12" r="2.1"/><circle cx="16.2" cy="17" r="2.1"/></svg>
-      设置
+      <span>设置</span>
     </button>
   </nav>
 
