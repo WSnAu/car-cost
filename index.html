@@ -19,7 +19,7 @@
   <header class="topbar">
     <div class="topbar-inner">
       <h1 id="title">记一笔</h1>
-      <span class="car-badge" id="carBadge" hidden></span>
+      <span class="car-sub" id="carBadge" hidden></span>
     </div>
   </header>
 
@@ -31,10 +31,7 @@
 
         <div class="card form-card">
           <label class="amount-box" id="amountBox">
-            <div class="amount-head">
-              <span id="amountLabel">金额 (元)</span>
-              <span class="auto-tag" id="badge-amount" hidden>自动计算</span>
-            </div>
+            <div class="amount-head"><span id="amountLabel">金额</span></div>
             <div class="amount-input-row">
               <span class="currency">¥</span>
               <input type="text" inputmode="decimal" name="amount" placeholder="0.00" aria-label="金额">
@@ -43,11 +40,11 @@
 
           <div class="fuel-pair" id="fuelFields">
             <label class="pair-cell">
-              <div class="cell-head"><span>单价 (元/升)</span><span class="auto-tag" id="badge-price" hidden>自动</span></div>
+              <span class="cell-head">单价</span>
               <input type="text" inputmode="decimal" name="price" placeholder="0.00">
             </label>
             <label class="pair-cell">
-              <div class="cell-head"><span>加油量 (升)</span><span class="auto-tag" id="badge-liters" hidden>自动</span></div>
+              <span class="cell-head">油量</span>
               <input type="text" inputmode="decimal" name="liters" placeholder="0.00">
             </label>
           </div>
@@ -57,11 +54,8 @@
             <input type="date" name="date" required>
           </label>
 
-          <label class="field odo-field">
-            <div class="odo-label">
-              <span>里程表 (km)</span>
-              <span class="odo-chip" id="odoHint" hidden></span>
-            </div>
+          <label class="field">
+            <span>里程</span>
             <input type="text" inputmode="numeric" name="odometer" placeholder="必填">
           </label>
 
@@ -73,13 +67,11 @@
 
           <label class="field">
             <span>备注</span>
-            <input type="text" name="note" enterkeyhint="done" placeholder="选填，如油站或项目">
+            <input type="text" name="note" enterkeyhint="done" placeholder="选填">
           </label>
         </div>
 
-        <p class="hint form-tip" id="fuelTip">填单价、加油量、金额中任意两项，第三项自动联动计算</p>
-
-        <button type="button" class="btn primary" id="saveBtn">保存记录</button>
+        <button type="button" class="btn primary" id="saveBtn">保存</button>
         <div class="row-btns" id="editBtns" hidden>
           <button type="button" class="btn" id="cancelEdit">取消</button>
           <button type="button" class="btn danger" id="deleteBtn">删除</button>
@@ -105,7 +97,7 @@
         </button>
       </div>
 
-      <div id="heroCard"></div>
+      <div class="card kpi-grid" id="statsSummary"></div>
 
       <div class="card">
         <div class="card-head">
@@ -121,7 +113,7 @@
       </div>
 
       <div class="card">
-        <div class="card-head"><h2>油耗分析</h2></div>
+        <div class="card-head"><h2>油耗</h2></div>
         <div id="fuelSummary"></div>
         <div id="fuelList"></div>
       </div>
@@ -130,45 +122,37 @@
     <!-- 设置 -->
     <section id="view-settings" class="view">
       <div class="card">
-        <div class="card-head"><h2>车辆信息</h2></div>
         <label class="field">
           <span>车辆名称</span>
-          <input type="text" id="carName" enterkeyhint="done" placeholder="例如：Model Y / 雅阁">
+          <input type="text" id="carName" enterkeyhint="done" placeholder="选填">
         </label>
         <div class="meta-strip" id="metaStrip"></div>
       </div>
 
       <div class="card">
-        <div class="card-head"><h2>数据与备份</h2></div>
-        <div class="backup-status" id="backupInfo"></div>
         <button type="button" class="row-btn" id="exportJson">
-          <span class="row-ico" style="--c:#2563eb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>
-          <span class="row-body"><b>导出备份 (JSON)</b><small>完整记录与设置，可用于换机恢复</small></span>
+          <span>导出备份 (JSON)</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
         </button>
         <button type="button" class="row-btn" id="importJson">
-          <span class="row-ico" style="--c:#059669"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></svg></span>
-          <span class="row-body"><b>从备份恢复</b><small>导入之前导出的 JSON 备份文件</small></span>
+          <span>从备份恢复</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
         </button>
         <input type="file" id="importFile" accept=".json,application/json" hidden>
         <button type="button" class="row-btn" id="exportCsv">
-          <span class="row-ico" style="--c:#7c3aed"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h8M10 9H8"/></svg></span>
-          <span class="row-body"><b>导出表格 (CSV)</b><small>兼容 Excel / Numbers 进一步分析</small></span>
+          <span>导出表格 (CSV)</span>
           <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
         </button>
       </div>
+      <p class="group-note" id="backupInfo"></p>
 
       <div class="card">
-        <div class="card-head"><h2>危险操作</h2></div>
         <button type="button" class="row-btn danger" id="clearAll">
-          <span class="row-ico" style="--c:#dc2626"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4a1.5 1.5 0 0 1 1.5-1.5h5A1.5 1.5 0 0 1 16 4v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14"/></svg></span>
-          <span class="row-body"><b>清空全部数据</b><small>永久删除本机所有用车记录</small></span>
-          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          <span>清空全部数据</span>
         </button>
       </div>
 
-      <p class="footnote">数据仅存储于本机浏览器，建议定期导出备份 · v1.2</p>
+      <p class="footnote">v1.3 · 数据仅存本机</p>
     </section>
   </main>
 

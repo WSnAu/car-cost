@@ -22,7 +22,6 @@ let derived = 'liters';      // 当前由程序自动计算的字段：amount / 
 
 // ---------- 工具 ----------
 const money = v => '¥' + (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const moneyNum = v => (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const num = v => { const n = parseFloat(String(v).trim().replace(',', '.')); return Number.isFinite(n) ? n : null; };
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -97,14 +96,6 @@ $('#typeGrid').addEventListener('click', e => {
   if (b) setType(b.dataset.type);
 });
 
-function updateDerivedBadges() {
-  const isFuel = currentType === 'fuel';
-  ['amount', 'price', 'liters'].forEach(k => {
-    const el = $('#badge-' + k);
-    if (el) el.hidden = !(isFuel && derived === k);
-  });
-}
-
 function setType(type) {
   currentType = type;
   const t = typeOf(type);
@@ -112,24 +103,17 @@ function setType(type) {
   const isFuel = type === 'fuel';
   $('#fuelFields').hidden = !isFuel;
   $('#fullRow').hidden = !isFuel;
-  $('#fuelTip').hidden = !isFuel;
-  F.odometer.placeholder = isFuel ? '必填' : '选填';
-  $('#amountLabel').textContent = t.income ? '收入金额 (元)' : '支出金额 (元)';
+  $('#amountLabel').textContent = t.income ? '收入' : '金额';
   $('#amountBox').classList.toggle('is-income', !!t.income);
-  updateDerivedBadges();
   updateOdoHint();
 }
 
 function updateOdoHint() {
   const last = records.filter(r => r.odometer > 0 && (!editing || r.id !== editing.id))
     .sort((a, b) => b.odometer - a.odometer)[0];
-  const hint = $('#odoHint');
-  if (last) {
-    hint.textContent = `上次 ${last.odometer}`;
-    hint.hidden = false;
-  } else {
-    hint.hidden = true;
-  }
+  F.odometer.placeholder = last
+    ? `上次 ${last.odometer} km`
+    : (currentType === 'fuel' ? '必填' : '选填');
 }
 
 // 金额 = 单价 × 升数：任意改一个输入字段，就重算当前派生字段
@@ -147,10 +131,7 @@ function recalcFuel() {
 
 FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   if (currentType !== 'fuel') return;
-  if (k === derived) {
-    derived = k === 'liters' ? 'amount' : 'liters';
-    updateDerivedBadges();
-  }
+  if (k === derived) derived = k === 'liters' ? 'amount' : 'liters';
   recalcFuel();
 }));
 
@@ -161,7 +142,7 @@ function resetForm() {
   F.date.value = today();
   F.full.checked = true;
   $('#editBtns').hidden = true;
-  $('#saveBtn').textContent = '保存记录';
+  $('#saveBtn').textContent = '保存';
   setType(currentType);
 }
 
@@ -264,7 +245,7 @@ $('#list').addEventListener('click', e => {
 function renderList() {
   const list = filterType ? records.filter(r => r.type === filterType) : records;
   if (!list.length) {
-    $('#list').innerHTML = `<div class="empty">${records.length ? '该分类下暂无记录' : '还没有记录，去“记一笔”开始记录吧'}</div>`;
+    $('#list').innerHTML = `<div class="empty">${records.length ? '暂无该分类记录' : '暂无记录'}</div>`;
     return;
   }
   const groups = new Map();
@@ -374,21 +355,12 @@ function renderStats() {
   const est = computeOverall(records.filter(r => r.date.startsWith(year)));
   const net = s.expense - s.income;
 
-  $('#heroCard').innerHTML = `
-    <div class="hero">
-      <div class="hero-top">
-        <div>
-          <div class="hero-label">${year} 年净支出</div>
-          <div class="hero-val"><span>¥</span>${moneyNum(net)}</div>
-        </div>
-        ${avg ? `<div class="hero-pill"><span>${avg.l100.toFixed(2)}</span><small>L/100km</small></div>` : ''}
-      </div>
-      <div class="hero-grid">
-        <div class="hero-cell"><span>总支出</span><b>${money(s.expense)}</b></div>
-        <div class="hero-cell"><span>顺风车收入</span><b class="inc">${s.income > 0 ? '+' : ''}${money(s.income)}</b></div>
-        <div class="hero-cell"><span>油费成本</span><b>${avg ? `¥${avg.costPerKm.toFixed(2)}/km` : '—'}</b></div>
-      </div>
-    </div>`;
+  $('#statsSummary').innerHTML = [
+    { label: '净支出', val: money(net), sub: '' },
+    { label: '总支出', val: money(s.expense), sub: '' },
+    { label: '顺风车', val: (s.income > 0 ? '+' : '') + money(s.income), cls: s.income > 0 ? 'inc' : '', sub: '' },
+    { label: '平均油耗', val: avg ? `${avg.l100.toFixed(2)}<small> L/100km</small>` : '—', sub: avg ? `¥${avg.costPerKm.toFixed(2)}/km` : '需两次加满' },
+  ].map(k => `<div class="kpi-cell"><div class="kpi-lbl">${k.label}</div><div class="kpi-val${k.cls ? ' ' + k.cls : ''}">${k.val}</div>${k.sub ? `<div class="kpi-sub">${k.sub}</div>` : ''}</div>`).join('');
 
   renderMonthChart();
 
@@ -405,22 +377,20 @@ function renderStats() {
   }).join('') : '<div class="empty compact">本年暂无支出</div>';
 
   $('#fuelSummary').innerHTML = `<div class="fuel-summary">${
-    fuelStat('加满法平均',
+    fuelStat('加满法',
       avg ? `${avg.l100.toFixed(2)}<small> L/100km</small>` : '—',
       avg ? `¥${avg.costPerKm.toFixed(2)}/km · ${segs.length} 段` : '需两次加满')
   }${
     fuelStat('累计估算',
       est ? `${est.l100.toFixed(2)}<small> L/100km</small>` : '—',
-      est ? `${est.distance.toLocaleString('zh-CN')} km · ${est.count} 次加油` : '需至少两次加油')
-  }</div>${est && est.distance < 1500
-    ? '<p class="hint inner-hint">累计法里程较短时误差较大，偶尔勾选一次“本次加满”即可精确计算。</p>'
-    : ''}`;
+      est ? `${est.distance.toLocaleString('zh-CN')} km · ${est.count} 次` : '需两次加油')
+  }</div>`;
 
   $('#fuelList').innerHTML = segs.length
     ? `<table><thead><tr><th>日期</th><th>里程</th><th>油量</th><th>L/100km</th><th>¥/km</th></tr></thead><tbody>${
         segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance}km</td><td>${round(x.liters)}L</td><td class="strong">${x.l100.toFixed(2)}</td><td>¥${x.costPerKm.toFixed(2)}</td></tr>`).join('')
       }</tbody></table>`
-    : '<p class="hint inner-hint">两次勾选“本次加满”后，此处会显示每一段精确油耗。</p>';
+    : '<p class="hint inner-hint">暂无完整加满区间</p>';
 }
 
 // ---------- 设置与备份 ----------
@@ -453,15 +423,16 @@ async function renderBackupInfo() {
   const t = await db.getMeta('lastBackup');
   const el = $('#backupInfo');
   if (!t) {
-    el.className = 'backup-status warn';
-    el.textContent = '尚未导出过备份，建议每月导出一次存至“文件”或 iCloud';
+    el.className = 'group-note warn';
+    el.textContent = '尚未备份，建议每月导出存至文件';
     return;
   }
   const days = Math.floor((Date.now() - t) / 86400000);
-  el.className = days >= 30 ? 'backup-status warn' : 'backup-status ok';
+  const d = new Date(t);
+  el.className = days >= 30 ? 'group-note warn' : 'group-note';
   el.textContent = days >= 30
-    ? `距上次备份已过 ${days} 天，建议尽快导出备份`
-    : `上次备份：${new Date(t).toLocaleString('zh-CN')}`;
+    ? `已 ${days} 天未备份，建议导出`
+    : `上次备份 ${d.getMonth() + 1}月${d.getDate()}日`;
 }
 
 const stamp = () => today().replace(/-/g, '');
