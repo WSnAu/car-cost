@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>车账本</title>
   <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
@@ -73,13 +73,13 @@
 
           <label class="field">
             <span>备注</span>
-            <input type="text" name="note" placeholder="选填，如油站或项目">
+            <input type="text" name="note" enterkeyhint="done" placeholder="选填，如油站或项目">
           </label>
         </div>
 
         <p class="hint form-tip" id="fuelTip">填单价、加油量、金额中任意两项，第三项自动联动计算</p>
 
-        <button type="submit" class="btn primary" id="saveBtn">保存记录</button>
+        <button type="button" class="btn primary" id="saveBtn">保存记录</button>
         <div class="row-btns" id="editBtns" hidden>
           <button type="button" class="btn" id="cancelEdit">取消</button>
           <button type="button" class="btn danger" id="deleteBtn">删除</button>
@@ -133,7 +133,7 @@
         <div class="card-head"><h2>车辆信息</h2></div>
         <label class="field">
           <span>车辆名称</span>
-          <input type="text" id="carName" placeholder="例如：Model Y / 雅阁">
+          <input type="text" id="carName" enterkeyhint="done" placeholder="例如：Model Y / 雅阁">
         </label>
         <div class="meta-strip" id="metaStrip"></div>
       </div>

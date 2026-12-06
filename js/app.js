@@ -52,6 +52,42 @@ function show(view) {
 }
 document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => { b.blur(); show(b.dataset.view); }));
 
+// ---------- 移动端键盘收起与视口回正 ----------
+const isTextInput = el => el && ((el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'file') || el.tagName === 'TEXTAREA');
+
+document.addEventListener('pointerdown', e => {
+  const active = document.activeElement;
+  if (!isTextInput(active)) return;
+  if (!e.target.closest('input, textarea, select, label:not(.toggle)')) {
+    active.blur();
+  }
+});
+
+let resetScrollTimer;
+document.addEventListener('focusout', () => {
+  clearTimeout(resetScrollTimer);
+  resetScrollTimer = setTimeout(() => {
+    if (isTextInput(document.activeElement)) return;
+    const maxY = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+    if (maxY <= 24) {
+      if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+    } else if (window.scrollX !== 0 || window.scrollY > maxY) {
+      window.scrollTo(0, Math.min(window.scrollY, maxY));
+    }
+  }, 120);
+});
+
+const isEnterKey = e => e.key === 'Enter' || e.key === 'NumpadEnter' || e.keyCode === 13;
+form.addEventListener('keydown', e => {
+  if (isEnterKey(e) && isTextInput(e.target)) {
+    e.preventDefault();
+    e.target.blur();
+  }
+});
+$('#carName').addEventListener('keydown', e => {
+  if (isEnterKey(e)) { e.preventDefault(); e.target.blur(); }
+});
+
 // ---------- 记账表单 ----------
 $('#typeGrid').innerHTML = TYPES.map(t =>
   `<button type="button" data-type="${t.id}" style="--c:${t.color}"><span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
@@ -148,8 +184,12 @@ function startEdit(id) {
   show('add');
 }
 
-form.addEventListener('submit', async e => {
+form.addEventListener('submit', e => {
   e.preventDefault();
+  if (isTextInput(document.activeElement)) document.activeElement.blur();
+});
+
+async function saveRecord() {
   const amount = num(F.amount.value);
   const odometer = num(F.odometer.value);
   if (!F.date.value) return toast('请选择日期');
@@ -181,7 +221,9 @@ form.addEventListener('submit', async e => {
   await refresh();
   toast(wasEdit ? '已保存修改' : '已记录');
   if (wasEdit) show('list');
-});
+}
+
+$('#saveBtn').addEventListener('click', saveRecord);
 
 $('#cancelEdit').addEventListener('click', () => { resetForm(); show('list'); });
 $('#deleteBtn').addEventListener('click', async () => {

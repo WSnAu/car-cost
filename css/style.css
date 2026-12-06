@@ -59,7 +59,7 @@ button:focus { outline: none; }
 button:focus-visible { outline: 2px solid var(--tint); outline-offset: -2px; }
 [hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
-html, body { margin: 0; }
+html, body { margin: 0; touch-action: manipulation; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -211,7 +211,8 @@ main { padding: 4px 16px 20px; max-width: 560px; margin: 0 auto; }
 }
 .pair-cell input {
   width: 100%; border: none; background: transparent; outline: none;
-  font: 600 17px/1.3 inherit; font-variant-numeric: tabular-nums;
+  font-family: inherit; font-size: 17px; font-weight: 600; line-height: 1.3;
+  font-variant-numeric: tabular-nums;
   color: var(--text); padding: 2px 0 0;
 }
 .pair-cell input::placeholder { color: var(--muted); opacity: .5; }
@@ -228,7 +229,7 @@ main { padding: 4px 16px 20px; max-width: 560px; margin: 0 auto; }
 .field input[type=text], .field input[type=date] {
   flex: 1; min-width: 0; text-align: right;
   border: none; background: transparent; color: var(--text);
-  font: inherit; font-size: 15px; font-variant-numeric: tabular-nums;
+  font: inherit; font-size: 16px; font-variant-numeric: tabular-nums;
   padding: 10px 0; outline: none;
 }
 .field input[type=date] { -webkit-appearance: none; appearance: none; min-height: 40px; }
