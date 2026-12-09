@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>车账本</title>
-  <meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#09090b" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -16,14 +16,17 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
-  <header class="topbar">
-    <div class="topbar-inner">
-      <h1 id="title">记一笔</h1>
-      <span class="car-sub" id="carBadge" hidden></span>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inline">
+      <span class="inline-title" id="inlineTitle">记一笔</span>
     </div>
   </header>
 
   <main>
+    <div class="large-header" id="largeHeader">
+      <h1 id="title">记一笔</h1>
+      <span class="car-sub" id="carBadge" hidden></span>
+    </div>
     <!-- 记账 -->
     <section id="view-add" class="view active">
       <form id="form" autocomplete="off" novalidate>
@@ -38,15 +41,19 @@
             </div>
           </label>
 
-          <div class="fuel-pair" id="fuelFields">
-            <label class="pair-cell">
-              <span class="cell-head">单价</span>
-              <input type="text" inputmode="decimal" name="price" placeholder="0.00">
-            </label>
-            <label class="pair-cell">
-              <span class="cell-head">油量</span>
-              <input type="text" inputmode="decimal" name="liters" placeholder="0.00">
-            </label>
+          <div class="collapse-wrap" id="fuelFieldsWrap">
+            <div class="collapse-inner">
+              <div class="fuel-pair" id="fuelFields">
+                <label class="pair-cell">
+                  <span class="cell-head">单价</span>
+                  <input type="text" inputmode="decimal" name="price" placeholder="0.00">
+                </label>
+                <label class="pair-cell">
+                  <span class="cell-head">油量</span>
+                  <input type="text" inputmode="decimal" name="liters" placeholder="0.00">
+                </label>
+              </div>
+            </div>
           </div>
 
           <label class="field">
@@ -59,11 +66,15 @@
             <input type="text" inputmode="numeric" name="odometer" placeholder="必填">
           </label>
 
-          <label class="field toggle" id="fullRow">
-            <span>本次加满</span>
-            <input type="checkbox" name="full" checked>
-            <span class="switch" aria-hidden="true"></span>
-          </label>
+          <div class="collapse-wrap" id="fullRowWrap">
+            <div class="collapse-inner">
+              <label class="field toggle" id="fullRow">
+                <span>本次加满</span>
+                <input type="checkbox" name="full" checked>
+                <span class="switch" aria-hidden="true"></span>
+              </label>
+            </div>
+          </div>
 
           <label class="field">
             <span>备注</span>
@@ -152,28 +163,41 @@
         </button>
       </div>
 
-      <p class="footnote">v1.3 · 数据仅存本机</p>
+      <p class="footnote">v1.4 · 数据仅存本机</p>
     </section>
   </main>
 
-  <nav class="tabbar" aria-label="主导航">
-    <button data-view="add" class="active">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
-      <span>记一笔</span>
-    </button>
-    <button data-view="list">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle class="dot" cx="4.8" cy="6.5" r="1.2"/><circle class="dot" cx="4.8" cy="12" r="1.2"/><circle class="dot" cx="4.8" cy="17.5" r="1.2"/></svg>
-      <span>明细</span>
-    </button>
-    <button data-view="stats">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5h16"/><path d="M7 20.5v-5M12 20.5v-10M17 20.5v-15"/></svg>
-      <span>统计</span>
-    </button>
-    <button data-view="settings">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.2M16.2 7H20M4 12h3.2M11.2 12H20M4 17h10.2M18.2 17H20"/><circle cx="14.2" cy="7" r="2.1"/><circle cx="9.2" cy="12" r="2.1"/><circle cx="16.2" cy="17" r="2.1"/></svg>
-      <span>设置</span>
-    </button>
-  </nav>
+  <div class="tabbar-wrap">
+    <nav class="tabbar" id="tabbar" aria-label="主导航">
+      <div class="tab-indicator" id="tabIndicator" aria-hidden="true"></div>
+      <button data-view="add" class="active">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
+        <span>记一笔</span>
+      </button>
+      <button data-view="list">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><circle class="dot" cx="4.8" cy="6.5" r="1.2"/><circle class="dot" cx="4.8" cy="12" r="1.2"/><circle class="dot" cx="4.8" cy="17.5" r="1.2"/></svg>
+        <span>明细</span>
+      </button>
+      <button data-view="stats">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20.5h16"/><path d="M7 20.5v-5M12 20.5v-10M17 20.5v-15"/></svg>
+        <span>统计</span>
+      </button>
+      <button data-view="settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.2M16.2 7H20M4 12h3.2M11.2 12H20M4 17h10.2M18.2 17H20"/><circle cx="14.2" cy="7" r="2.1"/><circle cx="9.2" cy="12" r="2.1"/><circle cx="16.2" cy="17" r="2.1"/></svg>
+        <span>设置</span>
+      </button>
+    </nav>
+  </div>
+
+  <div class="sheet-backdrop" id="sheetBackdrop" hidden>
+    <div class="action-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetMsg">
+      <div class="sheet-group">
+        <p class="sheet-msg" id="sheetMsg"></p>
+        <button type="button" class="sheet-btn" id="sheetOk"></button>
+      </div>
+      <button type="button" class="sheet-btn sheet-cancel" id="sheetCancel">取消</button>
+    </div>
+  </div>
 
   <div id="toast" role="status" aria-live="polite"></div>
   <script type="module" src="js/app.js"></script>

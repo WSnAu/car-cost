@@ -37,19 +37,131 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// ---------- 页面切换 ----------
+// ---------- 顶部大标题滚动收起 ----------
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function syncTopbarScroll() {
+  const y = window.scrollY;
+  $('#topbar').classList.toggle('scrolled', y > 34);
+  $('#largeHeader').style.opacity = reducedMotion.matches ? '' : String(Math.max(0, 1 - Math.min(1, y / 38)));
+}
+let scrollRaf = 0;
+window.addEventListener('scroll', () => {
+  if (scrollRaf) return;
+  scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; syncTopbarScroll(); });
+}, { passive: true });
+
+// ---------- 页面切换与液态底栏 ----------
+const VIEWS = ['add', 'list', 'stats', 'settings'];
 const TITLES = { add: '记一笔', list: '明细', stats: '统计', settings: '设置' };
+const tabbar = $('#tabbar');
+const mainEl = document.querySelector('main');
+
 function show(view) {
+  const prevIdx = VIEWS.indexOf(activeView);
+  const nextIdx = VIEWS.indexOf(view);
+  if (nextIdx >= 0 && prevIdx >= 0 && nextIdx !== prevIdx) {
+    mainEl.style.setProperty('--view-dir', nextIdx > prevIdx ? '1' : '-1');
+  }
   activeView = view;
+  if (nextIdx >= 0) tabbar.style.setProperty('--tab-idx', String(nextIdx));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
-  document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
-  $('#title').textContent = view === 'add' && editing ? '编辑记录' : TITLES[view];
+  tabbar.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  const heading = view === 'add' && editing ? '编辑记录' : TITLES[view];
+  $('#title').textContent = heading;
+  $('#inlineTitle').textContent = heading;
   if (view === 'list' && dirty.list) { renderList(); dirty.list = false; }
   if (view === 'stats' && dirty.stats) { renderStats(); dirty.stats = false; }
   if (view === 'settings') renderMetaStrip();
   window.scrollTo(0, 0);
+  syncTopbarScroll();
 }
-document.querySelectorAll('.tabbar button').forEach(b => b.addEventListener('click', () => { b.blur(); show(b.dataset.view); }));
+
+let scrubState = null;
+let justScrubbed = false;
+tabbar.addEventListener('pointerdown', e => {
+  if (e.button !== 0 && e.pointerType === 'mouse') return;
+  scrubState = { id: e.pointerId, startX: e.clientX, active: false, idx: VIEWS.indexOf(activeView) };
+});
+tabbar.addEventListener('pointermove', e => {
+  if (!scrubState || e.pointerId !== scrubState.id) return;
+  if (!scrubState.active) {
+    if (Math.abs(e.clientX - scrubState.startX) <= 8) return;
+    scrubState.active = true;
+    tabbar.classList.add('scrubbing');
+    try { tabbar.setPointerCapture(e.pointerId); } catch {}
+  }
+  const rect = tabbar.getBoundingClientRect();
+  const pad = 5;
+  const innerW = Math.max(1, rect.width - pad * 2);
+  const step = innerW / VIEWS.length;
+  const raw = (e.clientX - rect.left - pad - step / 2) / step;
+  const idx = Math.max(0, Math.min(VIEWS.length - 1, raw));
+  scrubState.idx = idx;
+  tabbar.style.setProperty('--tab-idx', idx.toFixed(3));
+});
+function endScrub(e) {
+  if (!scrubState || e.pointerId !== scrubState.id) return;
+  const wasActive = scrubState.active;
+  const targetIdx = Math.round(scrubState.idx);
+  scrubState = null;
+  tabbar.classList.remove('scrubbing');
+  if (!wasActive) return;
+  justScrubbed = true;
+  setTimeout(() => { justScrubbed = false; }, 0);
+  const target = VIEWS[targetIdx] || activeView;
+  if (target !== activeView) show(target);
+  else tabbar.style.setProperty('--tab-idx', String(targetIdx));
+}
+tabbar.addEventListener('pointerup', endScrub);
+tabbar.addEventListener('pointercancel', endScrub);
+tabbar.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  if (justScrubbed) return;
+  b.blur();
+  show(b.dataset.view);
+}));
+
+// ---------- iOS 底部操作菜单 ----------
+let sheetResolve = null;
+let sheetCloseTimer = 0;
+function confirmSheet(message, okLabel = '确定', destructive = true) {
+  if (sheetResolve) {
+    sheetResolve(false);
+    sheetResolve = null;
+  }
+  clearTimeout(sheetCloseTimer);
+  const backdrop = $('#sheetBackdrop');
+  const okBtn = $('#sheetOk');
+  const cancelBtn = $('#sheetCancel');
+  $('#sheetMsg').textContent = message;
+  okBtn.textContent = okLabel;
+  okBtn.classList.toggle('danger', destructive);
+  backdrop.hidden = false;
+  requestAnimationFrame(() => backdrop.classList.add('open'));
+
+  return new Promise(resolve => {
+    sheetResolve = resolve;
+    const close = result => {
+      if (!sheetResolve) return;
+      const done = sheetResolve;
+      sheetResolve = null;
+      backdrop.classList.remove('open');
+      okBtn.removeEventListener('click', onOk);
+      cancelBtn.removeEventListener('click', onCancel);
+      backdrop.removeEventListener('click', onBackdrop);
+      document.removeEventListener('keydown', onKey);
+      sheetCloseTimer = setTimeout(() => { backdrop.hidden = true; }, 320);
+      done(result);
+    };
+    const onOk = () => close(true);
+    const onCancel = () => close(false);
+    const onBackdrop = e => { if (e.target === backdrop) close(false); };
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(false); } };
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    backdrop.addEventListener('click', onBackdrop);
+    document.addEventListener('keydown', onKey);
+  });
+}
 
 // ---------- 移动端键盘收起与视口回正 ----------
 const isTextInput = el => el && ((el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'file') || el.tagName === 'TEXTAREA');
@@ -101,8 +213,14 @@ function setType(type) {
   const t = typeOf(type);
   document.querySelectorAll('#typeGrid button').forEach(b => b.classList.toggle('active', b.dataset.type === type));
   const isFuel = type === 'fuel';
-  $('#fuelFields').hidden = !isFuel;
-  $('#fullRow').hidden = !isFuel;
+  const fuelWrap = $('#fuelFieldsWrap');
+  const fullWrap = $('#fullRowWrap');
+  fuelWrap.classList.toggle('collapsed', !isFuel);
+  fullWrap.classList.toggle('collapsed', !isFuel);
+  fuelWrap.inert = !isFuel;
+  fullWrap.inert = !isFuel;
+  fuelWrap.setAttribute('aria-hidden', String(!isFuel));
+  fullWrap.setAttribute('aria-hidden', String(!isFuel));
   $('#amountLabel').textContent = t.income ? '收入' : '金额';
   $('#amountBox').classList.toggle('is-income', !!t.income);
   updateOdoHint();
@@ -208,7 +326,7 @@ $('#saveBtn').addEventListener('click', saveRecord);
 
 $('#cancelEdit').addEventListener('click', () => { resetForm(); show('list'); });
 $('#deleteBtn').addEventListener('click', async () => {
-  if (!editing || !confirm('确定删除这条记录？')) return;
+  if (!editing || !(await confirmSheet('确定删除这条记录？', '删除记录', true))) return;
   await db.remove(editing.id);
   resetForm();
   await refresh();
@@ -234,6 +352,7 @@ $('#filterBar').addEventListener('click', e => {
     p.classList.toggle('active', active);
     p.setAttribute('aria-selected', active);
   });
+  b.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
   renderList();
 });
 
@@ -455,7 +574,7 @@ $('#importFile').addEventListener('change', async e => {
   if (!file) return;
   try {
     const { records: recs, settings } = parseJSON(await file.text());
-    if (!confirm(`备份中有 ${recs.length} 条记录。恢复后将替换当前全部 ${records.length} 条记录，确定继续？`)) return;
+    if (!(await confirmSheet(`备份中有 ${recs.length} 条记录。恢复后将替换当前全部 ${records.length} 条记录，确定继续？`, '替换并恢复', true))) return;
     await db.replaceAll(recs);
     if (settings.carName !== undefined) {
       await db.setMeta('carName', settings.carName);
@@ -471,7 +590,7 @@ $('#importFile').addEventListener('change', async e => {
 
 $('#clearAll').addEventListener('click', async () => {
   if (!records.length) return toast('暂无数据');
-  if (!confirm(`将永久删除全部 ${records.length} 条记录，且无法恢复。建议先导出备份。确定清空？`)) return;
+  if (!(await confirmSheet(`将永久删除全部 ${records.length} 条记录，且无法恢复。建议先导出备份。确定清空？`, '清空全部数据', true))) return;
   await db.clear();
   resetForm();
   await refresh();
