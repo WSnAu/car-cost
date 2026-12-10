@@ -10,7 +10,9 @@ const F = form.elements;
 
 let records = [];
 let fuel = { segments: [], byId: new Map() };
-let currentType = 'fuel';
+const LAST_TYPE_KEY = 'lastType';
+const savedType = () => { const t = localStorage.getItem(LAST_TYPE_KEY); return TYPES.some(x => x.id === t) ? t : 'fuel'; };
+let currentType = savedType();
 let activeView = 'add';
 let filterType = '';
 let selectedYear = null;
@@ -57,6 +59,7 @@ const tabbar = $('#tabbar');
 
 function show(view) {
   activeView = view;
+  document.body.dataset.view = view;
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   tabbar.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   const heading = view === 'add' && editing ? '编辑记录' : TITLES[view];
@@ -118,6 +121,18 @@ function confirmSheet(message, okLabel = '确定', destructive = true) {
 }
 
 // ---------- 移动端键盘收起与视口回正 ----------
+// 键盘弹起时隐藏底栏，并把保存条抬到键盘上方（iOS 布局视口不随键盘缩小）
+if (window.visualViewport) {
+  const vv = window.visualViewport;
+  const syncKb = () => {
+    const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+    const open = kb > 120 || (vv.height < window.innerHeight * 0.75 && isTextInput(document.activeElement));
+    document.body.classList.toggle('kb-open', open);
+    document.body.style.setProperty('--kb', open ? kb + 'px' : '0px');
+  };
+  vv.addEventListener('resize', syncKb);
+  vv.addEventListener('scroll', syncKb);
+}
 const isTextInput = el => el && ((el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'file') || el.tagName === 'TEXTAREA');
 
 document.addEventListener('pointerdown', e => {
@@ -159,7 +174,10 @@ $('#typeGrid').innerHTML = TYPES.map(t =>
 ).join('');
 $('#typeGrid').addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (b) setType(b.dataset.type);
+  if (b) {
+    localStorage.setItem(LAST_TYPE_KEY, b.dataset.type);
+    setType(b.dataset.type);
+  }
 });
 
 function setType(type) {
@@ -177,8 +195,35 @@ function setType(type) {
   fullWrap.setAttribute('aria-hidden', String(!isFuel));
   $('#amountLabel').textContent = t.income ? '收入' : '金额';
   $('#amountBox').classList.toggle('is-income', !!t.income);
+  markAuto();
+  clearErrors();
   updateOdoHint();
 }
+
+function markAuto() {
+  form.querySelectorAll('[data-key]').forEach(el =>
+    el.classList.toggle('auto', currentType === 'fuel' && el.dataset.key === derived));
+}
+
+function clearErrors() {
+  form.querySelectorAll('.error').forEach(el => el.classList.remove('error'));
+  form.querySelectorAll('.field-msg').forEach(el => el.remove());
+}
+
+function fail(input, msg) {
+  clearErrors();
+  const box = input.closest('.field, .amount-frame');
+  box.classList.add('error');
+  box.insertAdjacentHTML('afterend', `<p class="field-msg">${esc(msg)}</p>`);
+  input.focus();
+}
+
+form.addEventListener('input', e => {
+  const box = e.target.closest('.error');
+  if (!box) return;
+  box.classList.remove('error');
+  if (box.nextElementSibling?.classList.contains('field-msg')) box.nextElementSibling.remove();
+});
 
 function updateOdoHint() {
   const last = records.filter(r => r.odometer > 0 && (!editing || r.id !== editing.id))
@@ -203,7 +248,7 @@ function recalcFuel() {
 
 FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   if (currentType !== 'fuel') return;
-  if (k === derived) derived = k === 'liters' ? 'amount' : 'liters';
+  if (k === derived) { derived = k === 'liters' ? 'amount' : 'liters'; markAuto(); }
   recalcFuel();
 }));
 
@@ -215,7 +260,7 @@ function resetForm() {
   F.full.checked = true;
   $('#editBtns').hidden = true;
   $('#saveBtn').textContent = '保存';
-  setType(currentType);
+  setType(savedType());
 }
 
 function startEdit(id) {
@@ -245,9 +290,9 @@ form.addEventListener('submit', e => {
 async function saveRecord() {
   const amount = num(F.amount.value);
   const odometer = num(F.odometer.value);
-  if (!F.date.value) return toast('请选择日期');
-  if (!(amount > 0)) return toast('请输入有效金额');
-  if (odometer !== null && odometer < 0) return toast('里程不能为负数');
+  if (!F.date.value) return fail(F.date, '选一下日期');
+  if (!(amount > 0)) return fail(F.amount, '填上金额，要大于 0');
+  if (odometer !== null && odometer < 0) return fail(F.odometer, '里程不能是负数');
 
   const rec = {
     id: editing ? editing.id : uid(),
@@ -264,8 +309,8 @@ async function saveRecord() {
     if (!rec.liters && rec.price > 0) rec.liters = round(amount / rec.price);
     if (!rec.price && rec.liters > 0) rec.price = round(amount / rec.liters);
     rec.full = F.full.checked;
-    if (!(rec.liters > 0)) return toast('请填写单价或加油量');
-    if (!(rec.odometer > 0)) return toast('加油需填写里程表读数以计算油耗');
+    if (!(rec.liters > 0)) return fail(F.liters, '单价和油量至少填一个');
+    if (!(rec.odometer > 0)) return fail(F.odometer, '填上里程表读数，用来算油耗');
   }
 
   await db.put(rec);

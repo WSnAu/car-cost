@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>车账本</title>
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
@@ -15,7 +15,7 @@
   <link rel="icon" href="icons/icon-192.png">
   <link rel="stylesheet" href="css/style.css">
 </head>
-<body>
+<body data-view="add">
   <header class="topbar" id="topbar">
     <div class="topbar-inline">
       <span class="inline-title" id="inlineTitle">记一笔</span>
@@ -31,11 +31,10 @@
     <!-- 记账 -->
     <section id="view-add" class="view active">
       <form id="form" autocomplete="off" novalidate>
-        <div class="section-label">选择分类</div>
         <div class="type-grid" id="typeGrid"></div>
 
         <div class="amount-frame">
-          <label class="amount-box" id="amountBox">
+          <label class="amount-box" id="amountBox" data-key="amount">
             <div class="amount-head"><span id="amountLabel">金额</span></div>
             <div class="amount-input-row">
               <span class="currency">¥</span>
@@ -46,11 +45,11 @@
           <div class="collapse-wrap" id="fuelFieldsWrap">
             <div class="collapse-inner">
               <div class="fuel-pair" id="fuelFields">
-                <label class="pair-cell">
+                <label class="pair-cell" data-key="price">
                   <span class="cell-head">单价</span>
                   <input type="text" inputmode="decimal" name="price" placeholder="0.00">
                 </label>
-                <label class="pair-cell">
+                <label class="pair-cell" data-key="liters">
                   <span class="cell-head">油量</span>
                   <input type="text" inputmode="decimal" name="liters" placeholder="0.00">
                 </label>
@@ -86,10 +85,12 @@
           </label>
         </div>
 
-        <button type="button" class="btn primary" id="saveBtn">保存</button>
-        <div class="row-btns" id="editBtns" hidden>
-          <button type="button" class="btn" id="cancelEdit">取消</button>
-          <button type="button" class="btn danger" id="deleteBtn">删除</button>
+        <div class="save-bar">
+          <button type="button" class="btn primary" id="saveBtn">保存</button>
+          <div class="row-btns" id="editBtns" hidden>
+            <button type="button" class="btn" id="cancelEdit">取消</button>
+            <button type="button" class="btn danger" id="deleteBtn">删除</button>
+          </div>
         </div>
       </form>
     </section>
