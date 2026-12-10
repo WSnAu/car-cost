@@ -81,7 +81,27 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+  position: relative;
   padding: 0 16px;
+}
+.back-btn {
+  position: absolute;
+  left: 4px;
+  top: 0;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 12px 0 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: 500 16px/1 var(--font);
+  cursor: pointer;
+}
+.back-btn svg {
+  width: 22px;
+  height: 22px;
 }
 .inline-title {
   font-size: 16px;
@@ -483,6 +503,43 @@ body.kb-open {
 body.kb-open .tabbar {
   display: none;
 }
+.link-danger {
+  display: block;
+  width: 100%;
+  height: 44px;
+  margin-top: 4px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--red);
+  font: 500 15px/1 var(--font);
+  cursor: pointer;
+}
+.link-danger:active {
+  background: var(--red-soft);
+}
+.notice {
+  display: block;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 11px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-2);
+  font: 500 14px/1.3 var(--font);
+  text-align: left;
+  cursor: pointer;
+}
+.notice:active {
+  background: var(--surface-press);
+}
+.empty-btn {
+  width: auto;
+  height: 44px;
+  margin-top: 16px;
+  padding: 0 24px;
+}
 .row-btns {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -635,8 +692,8 @@ body.kb-open .tabbar {
   padding: 4px;
 }
 .year-btn {
-  width: 30px;
-  height: 30px;
+  width: 40px;
+  height: 40px;
   border: 0;
   border-radius: 50%;
   background: transparent;
@@ -671,6 +728,16 @@ body.kb-open .tabbar {
   background: var(--surface);
   border-radius: 12px;
   padding: 14px;
+}
+.kpi-main {
+  grid-column: 1 / -1;
+}
+.kpi-main .kpi-val {
+  font-size: 28px;
+}
+.kpi-sub .inc {
+  color: var(--green);
+  font-weight: 600;
 }
 .kpi-lbl {
   font-size: 12px;
@@ -743,7 +810,7 @@ body.kb-open .tabbar {
 }
 .chart .axis {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .chart .bar {
@@ -761,7 +828,7 @@ body.kb-open .tabbar {
 }
 .chart .month-lbl {
   fill: var(--muted);
-  font-size: 10px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
 .chart .month-lbl.active {
@@ -856,7 +923,7 @@ body.kb-open .tabbar {
 #fuelList table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 #fuelList th {
@@ -973,7 +1040,7 @@ body.kb-open .tabbar {
   margin-top: 8px;
 }
 .footnote {
-  margin: 22px 0 8px;
+  margin: 22px 0 4px;
   text-align: center;
   font-size: 12px;
   color: var(--muted);
