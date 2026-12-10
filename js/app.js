@@ -640,6 +640,15 @@ async function refresh() {
   await refresh();
   const isLocal = location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
   if ('serviceWorker' in navigator && !isLocal) {
+    // 新版缓存接管后自动刷新一次，免得要关两次 App 才看到更新
+    if (navigator.serviceWorker.controller) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (reloaded) return;
+        reloaded = true;
+        location.reload();
+      });
+    }
     navigator.serviceWorker.register('./sw.js').catch(() => {});
   }
 })();
