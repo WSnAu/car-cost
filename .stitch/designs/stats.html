@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>车账本 - 统计</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700;800&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-fixed": "#006d38",
+            "secondary-fixed": "#c6c6c7",
+            "on-secondary": "#ffffff",
+            "surface-container-high": "#e8e8e8",
+            "secondary": "#5d5f5f",
+            "primary-container": "#3b3b3b",
+            "secondary-fixed-dim": "#aaabab",
+            "surface-container-highest": "#e2e2e2",
+            "surface-container": "#eeeeee",
+            "surface-tint": "#5e5e5e",
+            "primary-fixed": "#5e5e5e",
+            "on-background": "#1a1c1c",
+            "background": "#f9f9f9",
+            "surface-dim": "#dadada",
+            "outline": "#777777",
+            "tertiary-fixed-dim": "#005229",
+            "on-surface-variant": "#474747",
+            "tertiary-container": "#008647",
+            "outline-variant": "#c6c6c6",
+            "primary-fixed-dim": "#474747",
+            "inverse-on-surface": "#f0f1f1",
+            "inverse-surface": "#2f3131",
+            "on-primary-fixed-variant": "#e2e2e2",
+            "surface-container-low": "#f3f3f4",
+            "on-tertiary-fixed": "#ffffff",
+            "on-secondary-fixed-variant": "#3a3c3c",
+            "surface-container-lowest": "#ffffff",
+            "error-container": "#ffdad6",
+            "on-secondary-fixed": "#1a1c1c",
+            "secondary-container": "#d4d4d4",
+            "on-primary-fixed": "#ffffff",
+            "inverse-primary": "#c6c6c6",
+            "surface-bright": "#f9f9f9",
+            "on-surface": "#1a1c1c",
+            "on-primary": "#e2e2e2",
+            "on-error-container": "#410002",
+            "on-tertiary": "#85faa9",
+            "on-primary-container": "#ffffff",
+            "on-tertiary-container": "#ffffff",
+            "on-secondary-container": "#1a1c1c",
+            "tertiary": "#004522",
+            "primary": "#000000",
+            "surface-variant": "#e2e2e2",
+            "on-error": "#ffffff",
+            "error": "#ba1a1a",
+            "surface": "#f9f9f9",
+            "on-tertiary-fixed-variant": "#85faa9"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Noto Sans"
+            ],
+            "display": [
+              "Noto Sans"
+            ],
+            "body": [
+              "Noto Sans"
+            ],
+            "label": [
+              "Noto Sans"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface-container-lowest text-on-surface antialiased selection:bg-primary selection:text-on-primary-fixed">
+<!-- TopAppBar -->
+<header class="bg-surface-container-lowest dark:bg-primary sticky top-0 z-40 w-full">
+<div class="flex justify-between items-center w-full px-4 h-14 max-w-md mx-auto">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-primary dark:text-on-primary-fixed text-2xl" data-icon="directions_car">directions_car</span>
+<span class="text-2xl font-bold tracking-tight text-primary dark:text-on-primary-fixed font-headline">车账本</span>
+</div>
+<button class="px-3 py-1.5 rounded-full bg-surface-container text-primary text-xs font-medium hover:bg-surface-container-low active:bg-surface-container-highest transition-colors duration-150" type="button">
+        车辆徽章
+      </button>
+</div>
+</header>
+<!-- Main Content -->
+<main class="max-w-md mx-auto px-4 pt-2 pb-24 space-y-6">
+<!-- 1. Header & Year Selector -->
+<section class="flex items-center justify-between pt-2">
+<h1 class="text-[32px] font-bold tracking-tight text-primary leading-none font-headline">统计</h1>
+<div class="inline-flex items-center bg-surface-container rounded-full px-1.5 py-1 gap-1">
+<button aria-label="上一年" class="w-7 h-7 rounded-full flex items-center justify-center text-primary hover:bg-surface-container-high active:bg-surface-container-highest transition-colors" id="prev-year" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="chevron_left">chevron_left</span>
+</button>
+<span class="text-sm font-semibold text-primary px-1.5 tabular-nums" id="year-label">2026 年</span>
+<button aria-label="下一年" class="w-7 h-7 rounded-full flex items-center justify-center text-primary hover:bg-surface-container-high active:bg-surface-container-highest transition-colors" id="next-year" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+</section>
+<!-- 2. KPI Grid (2x2) -->
+<section class="grid grid-cols-2 gap-3">
+<!-- 净支出 -->
+<div class="bg-surface-container-low rounded-xl p-4 flex flex-col justify-between">
+<span class="text-xs text-on-surface-variant font-medium">净支出</span>
+<div class="mt-2 text-xl font-bold text-primary tabular-nums tracking-tight">¥12,480.00</div>
+</div>
+<!-- 总支出 -->
+<div class="bg-surface-container-low rounded-xl p-4 flex flex-col justify-between">
+<span class="text-xs text-on-surface-variant font-medium">总支出</span>
+<div class="mt-2 text-xl font-bold text-primary tabular-nums tracking-tight">¥13,640.00</div>
+</div>
+<!-- 顺风车 -->
+<div class="bg-surface-container-low rounded-xl p-4 flex flex-col justify-between">
+<span class="text-xs text-on-surface-variant font-medium">顺风车</span>
+<div class="mt-2 text-xl font-bold text-tertiary-fixed tabular-nums tracking-tight">+¥1,160.00</div>
+</div>
+<!-- 平均油耗 -->
+<div class="bg-surface-container-low rounded-xl p-4 flex flex-col justify-between">
+<span class="text-xs text-on-surface-variant font-medium">平均油耗</span>
+<div class="mt-2">
+<div class="text-xl font-bold text-primary tabular-nums tracking-tight leading-tight">
+            7.85 <span class="text-xs font-medium text-on-surface-variant">L/100km</span>
+</div>
+<div class="text-xs text-outline tabular-nums mt-0.5">¥0.62/km</div>
+</div>
+</div>
+</section>
+<!-- 3. Monthly Expense Chart -->
+<section class="border-t border-surface-container-high pt-6">
+<div class="flex items-baseline justify-between mb-5">
+<h2 class="text-lg font-bold text-primary font-headline">每月支出</h2>
+<span class="text-sm font-semibold text-primary tabular-nums" id="active-month-label">8月 ¥2,140.00</span>
+</div>
+<!-- 1-12 Month Vertical Bar Chart -->
+<div class="grid grid-cols-12 gap-1.5 items-end h-36 pt-2" id="monthly-chart">
+<!-- Bars injected via JS for clean interactivity -->
+</div>
+</section>
+<!-- 4. Category Breakdown -->
+<section class="border-t border-surface-container-high pt-6">
+<h2 class="text-lg font-bold text-primary font-headline mb-4">分类支出</h2>
+<div class="space-y-4">
+<!-- 加油 -->
+<div>
+<div class="flex items-center justify-between text-sm mb-1.5">
+<span class="font-medium text-primary">加油</span>
+<div class="flex items-center gap-2.5 tabular-nums">
+<span class="text-primary font-semibold">¥6,820.00</span>
+<span class="text-xs text-on-surface-variant w-10 text-right">50.0%</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-primary rounded-full" style="width: 50%"></div>
+</div>
+</div>
+<!-- 保险 -->
+<div>
+<div class="flex items-center justify-between text-sm mb-1.5">
+<span class="font-medium text-primary">保险</span>
+<div class="flex items-center gap-2.5 tabular-nums">
+<span class="text-primary font-semibold">¥3,200.00</span>
+<span class="text-xs text-on-surface-variant w-10 text-right">23.5%</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-primary rounded-full" style="width: 23.5%"></div>
+</div>
+</div>
+<!-- 保养维修 -->
+<div>
+<div class="flex items-center justify-between text-sm mb-1.5">
+<span class="font-medium text-primary">保养维修</span>
+<div class="flex items-center gap-2.5 tabular-nums">
+<span class="text-primary font-semibold">¥1,680.00</span>
+<span class="text-xs text-on-surface-variant w-10 text-right">12.3%</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-primary rounded-full" style="width: 12.3%"></div>
+</div>
+</div>
+<!-- 高速费 -->
+<div>
+<div class="flex items-center justify-between text-sm mb-1.5">
+<span class="font-medium text-primary">高速费</span>
+<div class="flex items-center gap-2.5 tabular-nums">
+<span class="text-primary font-semibold">¥960.00</span>
+<span class="text-xs text-on-surface-variant w-10 text-right">7.0%</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-primary rounded-full" style="width: 7%"></div>
+</div>
+</div>
+<!-- 停车 -->
+<div>
+<div class="flex items-center justify-between text-sm mb-1.5">
+<span class="font-medium text-primary">停车</span>
+<div class="flex items-center gap-2.5 tabular-nums">
+<span class="text-primary font-semibold">¥640.00</span>
+<span class="text-xs text-on-surface-variant w-10 text-right">4.7%</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-primary rounded-full" style="width: 4.7%"></div>
+</div>
+</div>
+<!-- 洗车 -->
+<div>
+<div class="flex items-center justify-between text-sm mb-1.5">
+<span class="font-medium text-primary">洗车</span>
+<div class="flex items-center gap-2.5 tabular-nums">
+<span class="text-primary font-semibold">¥340.00</span>
+<span class="text-xs text-on-surface-variant w-10 text-right">2.5%</span>
+</div>
+</div>
+<div class="w-full h-1.5 bg-surface-container-low rounded-full overflow-hidden">
+<div class="h-full bg-primary rounded-full" style="width: 2.5%"></div>
+</div>
+</div>
+</div>
+</section>
+<!-- 5. Fuel Consumption Section -->
+<section class="border-t border-surface-container-high pt-6">
+<h2 class="text-lg font-bold text-primary font-headline mb-4">油耗</h2>
+<!-- Two-column summary cards -->
+<div class="grid grid-cols-2 gap-3 mb-5">
+<div class="bg-surface-container-low rounded-xl p-3.5">
+<span class="text-xs text-on-surface-variant font-medium">加满法</span>
+<div class="mt-1.5 text-lg font-bold text-primary tabular-nums">
+            7.85 <span class="text-xs font-normal text-on-surface-variant">L/100km</span>
+</div>
+</div>
+<div class="bg-surface-container-low rounded-xl p-3.5">
+<span class="text-xs text-on-surface-variant font-medium">累计估算</span>
+<div class="mt-1.5 text-lg font-bold text-primary tabular-nums">
+            7.92 <span class="text-xs font-normal text-on-surface-variant">L/100km</span>
+</div>
+</div>
+</div>
+<!-- 5-column Fuel Detail Table -->
+<div class="w-full overflow-x-auto">
+<table class="w-full text-left border-collapse">
+<thead>
+<tr class="border-b border-surface-container-high text-xs text-on-surface-variant font-medium">
+<th class="py-2 font-medium">日期</th>
+<th class="py-2 font-medium text-right">里程</th>
+<th class="py-2 font-medium text-right">油量</th>
+<th class="py-2 font-medium text-right">L/100km</th>
+<th class="py-2 font-medium text-right">¥/km</th>
+</tr>
+</thead>
+<tbody class="divide-y divide-surface-container-high text-xs tabular-nums">
+<tr>
+<td class="py-3 text-primary font-medium">08/18</td>
+<td class="py-3 text-right text-on-surface-variant">542 km</td>
+<td class="py-3 text-right text-on-surface-variant">42.1 L</td>
+<td class="py-3 text-right text-primary font-semibold">7.77</td>
+<td class="py-3 text-right text-on-surface-variant">¥0.61</td>
+</tr>
+<tr>
+<td class="py-3 text-primary font-medium">08/02</td>
+<td class="py-3 text-right text-on-surface-variant">518 km</td>
+<td class="py-3 text-right text-on-surface-variant">41.4 L</td>
+<td class="py-3 text-right text-primary font-semibold">7.99</td>
+<td class="py-3 text-right text-on-surface-variant">¥0.63</td>
+</tr>
+<tr>
+<td class="py-3 text-primary font-medium">07/16</td>
+<td class="py-3 text-right text-on-surface-variant">560 km</td>
+<td class="py-3 text-right text-on-surface-variant">43.2 L</td>
+<td class="py-3 text-right text-primary font-semibold">7.71</td>
+<td class="py-3 text-right text-on-surface-variant">¥0.60</td>
+</tr>
+<tr>
+<td class="py-3 text-primary font-medium">06/29</td>
+<td class="py-3 text-right text-on-surface-variant">495 km</td>
+<td class="py-3 text-right text-on-surface-variant">39.8 L</td>
+<td class="py-3 text-right text-primary font-semibold">8.04</td>
+<td class="py-3 text-right text-on-surface-variant">¥0.64</td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+</main>
+<!-- 6. Flat BottomNavBar -->
+<nav class="bg-surface-container-lowest dark:bg-primary fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 h-16">
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#">
+<span class="material-symbols-outlined text-2xl" data-icon="edit_note">edit_note</span>
+<span class="font-label text-xs tabular-nums mt-0.5">记一笔</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#">
+<span class="material-symbols-outlined text-2xl" data-icon="receipt_long">receipt_long</span>
+<span class="font-label text-xs tabular-nums mt-0.5">明细</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center text-primary dark:text-on-primary-fixed font-bold p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#">
+<span class="material-symbols-outlined text-2xl" data-icon="bar_chart" data-weight="fill" style="font-variation-settings: 'FILL' 1;">bar_chart</span>
+<span class="font-label text-xs tabular-nums mt-0.5">统计</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#">
+<span class="material-symbols-outlined text-2xl" data-icon="settings">settings</span>
+<span class="font-label text-xs tabular-nums mt-0.5">设置</span>
+</a>
+</nav>
+<script>
+    (function () {
+      // Year selector interactivity
+      let currentYear = 2026;
+      const yearLabel = document.getElementById('year-label');
+      document.getElementById('prev-year').addEventListener('click', () => {
+        currentYear -= 1;
+        yearLabel.textContent = `${currentYear} 年`;
+      });
+      document.getElementById('next-year').addEventListener('click', () => {
+        currentYear += 1;
+        yearLabel.textContent = `${currentYear} 年`;
+      });
+
+      // Monthly Expense Bar Chart
+      const monthlyData = [
+        { month: 1, amount: 980 },
+        { month: 2, amount: 1420 },
+        { month: 3, amount: 860 },
+        { month: 4, amount: 1120 },
+        { month: 5, amount: 1050 },
+        { month: 6, amount: 1340 },
+        { month: 7, amount: 920 },
+        { month: 8, amount: 2140 },
+        { month: 9, amount: 1080 },
+        { month: 10, amount: 890 },
+        { month: 11, amount: 940 },
+        { month: 12, amount: 900 }
+      ];
+
+      let activeMonth = 8;
+      const maxAmount = Math.max(...monthlyData.map(d => d.amount));
+      const chartContainer = document.getElementById('monthly-chart');
+      const activeMonthLabel = document.getElementById('active-month-label');
+
+      function renderChart() {
+        chartContainer.innerHTML = '';
+        monthlyData.forEach(item => {
+          const isActive = item.month === activeMonth;
+          const heightPercent = Math.max(12, Math.round((item.amount / maxAmount) * 100));
+
+          const col = document.createElement('button');
+          col.type = 'button';
+          col.className = 'flex flex-col items-center justify-end h-full group focus:outline-none';
+          col.setAttribute('aria-label', `${item.month}月 ¥${item.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`);
+
+          const barWrapper = document.createElement('div');
+          barWrapper.className = 'w-full flex-1 flex items-end justify-center pb-1.5';
+
+          const bar = document.createElement('div');
+          bar.style.height = `${heightPercent}%`;
+          bar.className = isActive
+            ? 'w-full max-w-[14px] rounded-t-sm bg-primary transition-all duration-150'
+            : 'w-full max-w-[14px] rounded-t-sm bg-surface-container-high group-hover:bg-outline-variant transition-all duration-150';
+
+          const label = document.createElement('span');
+          label.textContent = `${item.month}月`;
+          label.className = isActive
+            ? 'text-[10px] font-bold text-primary tabular-nums'
+            : 'text-[10px] text-outline tabular-nums';
+
+          barWrapper.appendChild(bar);
+          col.appendChild(barWrapper);
+          col.appendChild(label);
+
+          col.addEventListener('click', () => {
+            activeMonth = item.month;
+            activeMonthLabel.textContent = `${item.month}月 ¥${item.amount.toLocaleString('en-US', { minimumFractionDigits: 2 })}`;
+            renderChart();
+          });
+
+          chartContainer.appendChild(col);
+        });
+      }
+
+      renderChart();
+    })();
+  </script>
+</body></html>

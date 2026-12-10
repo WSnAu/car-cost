@@ -50,20 +50,13 @@ window.addEventListener('scroll', () => {
   scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; syncTopbarScroll(); });
 }, { passive: true });
 
-// ---------- 页面切换与液态底栏 ----------
+// ---------- 页面切换与底栏 ----------
 const VIEWS = ['add', 'list', 'stats', 'settings'];
 const TITLES = { add: '记一笔', list: '明细', stats: '统计', settings: '设置' };
 const tabbar = $('#tabbar');
-const mainEl = document.querySelector('main');
 
 function show(view) {
-  const prevIdx = VIEWS.indexOf(activeView);
-  const nextIdx = VIEWS.indexOf(view);
-  if (nextIdx >= 0 && prevIdx >= 0 && nextIdx !== prevIdx) {
-    mainEl.style.setProperty('--view-dir', nextIdx > prevIdx ? '1' : '-1');
-  }
   activeView = view;
-  if (nextIdx >= 0) tabbar.style.setProperty('--tab-idx', String(nextIdx));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   tabbar.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   const heading = view === 'add' && editing ? '编辑记录' : TITLES[view];
@@ -76,46 +69,7 @@ function show(view) {
   syncTopbarScroll();
 }
 
-let scrubState = null;
-let justScrubbed = false;
-tabbar.addEventListener('pointerdown', e => {
-  if (e.button !== 0 && e.pointerType === 'mouse') return;
-  scrubState = { id: e.pointerId, startX: e.clientX, active: false, idx: VIEWS.indexOf(activeView) };
-});
-tabbar.addEventListener('pointermove', e => {
-  if (!scrubState || e.pointerId !== scrubState.id) return;
-  if (!scrubState.active) {
-    if (Math.abs(e.clientX - scrubState.startX) <= 8) return;
-    scrubState.active = true;
-    tabbar.classList.add('scrubbing');
-    try { tabbar.setPointerCapture(e.pointerId); } catch {}
-  }
-  const rect = tabbar.getBoundingClientRect();
-  const pad = 5;
-  const innerW = Math.max(1, rect.width - pad * 2);
-  const step = innerW / VIEWS.length;
-  const raw = (e.clientX - rect.left - pad - step / 2) / step;
-  const idx = Math.max(0, Math.min(VIEWS.length - 1, raw));
-  scrubState.idx = idx;
-  tabbar.style.setProperty('--tab-idx', idx.toFixed(3));
-});
-function endScrub(e) {
-  if (!scrubState || e.pointerId !== scrubState.id) return;
-  const wasActive = scrubState.active;
-  const targetIdx = Math.round(scrubState.idx);
-  scrubState = null;
-  tabbar.classList.remove('scrubbing');
-  if (!wasActive) return;
-  justScrubbed = true;
-  setTimeout(() => { justScrubbed = false; }, 0);
-  const target = VIEWS[targetIdx] || activeView;
-  if (target !== activeView) show(target);
-  else tabbar.style.setProperty('--tab-idx', String(targetIdx));
-}
-tabbar.addEventListener('pointerup', endScrub);
-tabbar.addEventListener('pointercancel', endScrub);
 tabbar.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-  if (justScrubbed) return;
   b.blur();
   show(b.dataset.view);
 }));
@@ -201,7 +155,7 @@ $('#carName').addEventListener('keydown', e => {
 
 // ---------- 记账表单 ----------
 $('#typeGrid').innerHTML = TYPES.map(t =>
-  `<button type="button" data-type="${t.id}" style="--c:${t.color}"><span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
+  `<button type="button" data-type="${t.id}">${t.income ? '<span class="tile-badge">收入</span>' : ''}<span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
 ).join('');
 $('#typeGrid').addEventListener('click', e => {
   const b = e.target.closest('button');
@@ -390,7 +344,7 @@ function renderList() {
         if (r.odometer) sub.push(`${r.odometer}km`);
       }
       html += `<button type="button" class="item" data-id="${esc(r.id)}">
-        <span class="ico" style="--c:${t.color}">${iconSVG(t)}</span>
+        <span class="ico${isIncome(r) ? ' is-in' : ''}">${iconSVG(t)}</span>
         <div class="mid">
           <div class="item-title">${esc(r.note || t.label)}</div>
           <div class="item-sub">${esc(sub.join(' · '))}</div>
@@ -488,10 +442,10 @@ function renderStats() {
     const t = typeOf(id), pct = v / s.expense * 100;
     return `<div class="cat">
       <div class="top">
-        <span class="cat-name"><span class="cat-dot" style="background:${t.color}"></span>${t.label}</span>
+        <span class="cat-name">${t.label}</span>
         <span class="cat-val"><b>${money(v)}</b><em>${pct.toFixed(1)}%</em></span>
       </div>
-      <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%;background:${t.color}"></div></div>
+      <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div>
     </div>`;
   }).join('') : '<div class="empty compact">本年暂无支出</div>';
 

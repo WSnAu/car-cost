@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>车账本 - 设置</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface": "#f9f9f9",
+            "outline-variant": "#c6c6c6",
+            "error-container": "#ffdad6",
+            "primary-fixed": "#5e5e5e",
+            "surface-container-high": "#e8e8e8",
+            "secondary": "#5d5f5f",
+            "tertiary-container": "#008647",
+            "inverse-on-surface": "#f0f1f1",
+            "on-primary-container": "#ffffff",
+            "tertiary-fixed-dim": "#005229",
+            "on-tertiary-fixed": "#ffffff",
+            "tertiary-fixed": "#006d38",
+            "on-background": "#1a1c1c",
+            "primary-fixed-dim": "#474747",
+            "surface-bright": "#f9f9f9",
+            "on-tertiary-container": "#ffffff",
+            "surface-tint": "#5e5e5e",
+            "background": "#f9f9f9",
+            "on-surface": "#1a1c1c",
+            "on-tertiary-fixed-variant": "#85faa9",
+            "tertiary": "#004522",
+            "on-error": "#ffffff",
+            "surface-dim": "#dadada",
+            "on-secondary-container": "#1a1c1c",
+            "secondary-container": "#d4d4d4",
+            "on-secondary-fixed": "#1a1c1c",
+            "on-primary": "#e2e2e2",
+            "surface-container-low": "#f3f3f4",
+            "secondary-fixed-dim": "#aaabab",
+            "error": "#ba1a1a",
+            "on-surface-variant": "#474747",
+            "inverse-surface": "#2f3131",
+            "surface-variant": "#e2e2e2",
+            "surface-container-lowest": "#ffffff",
+            "on-primary-fixed": "#ffffff",
+            "on-error-container": "#410002",
+            "outline": "#777777",
+            "surface-container": "#eeeeee",
+            "surface-container-highest": "#e2e2e2",
+            "inverse-primary": "#c6c6c6",
+            "on-tertiary": "#85faa9",
+            "on-secondary": "#ffffff",
+            "on-primary-fixed-variant": "#e2e2e2",
+            "secondary-fixed": "#c6c6c7",
+            "primary": "#000000",
+            "primary-container": "#3b3b3b",
+            "on-secondary-fixed-variant": "#3a3c3c"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Noto Sans"
+            ],
+            "display": [
+              "Noto Sans"
+            ],
+            "body": [
+              "Noto Sans"
+            ],
+            "label": [
+              "Noto Sans"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans", -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface-container-lowest text-on-surface min-h-screen flex flex-col">
+<!-- TopAppBar -->
+<header class="sticky top-0 z-40 w-full bg-surface-container-lowest dark:bg-primary">
+<div class="flex justify-between items-center w-full px-4 h-14">
+<div class="flex items-center gap-2.5">
+<span class="material-symbols-outlined text-primary dark:text-on-primary-fixed text-2xl" data-icon="directions_car">directions_car</span>
+<span class="text-2xl font-bold tracking-tight text-primary dark:text-on-primary-fixed font-headline">车账本</span>
+</div>
+<button class="px-3 py-1.5 rounded-full bg-surface-container text-xs font-medium text-primary hover:bg-surface-container-low active:bg-surface-container-highest transition-colors duration-150" onclick="showToast('已解锁：零碳出行徽章')" type="button">
+        车辆徽章
+      </button>
+</div>
+</header>
+<!-- Main Content -->
+<main class="flex-1 w-full max-w-md mx-auto px-4 pt-3 pb-24 space-y-8">
+<!-- Page Title -->
+<section>
+<h1 class="text-[32px] leading-tight font-bold tracking-[-0.02em] text-primary">设置</h1>
+</section>
+<!-- Vehicle Info Section -->
+<section class="space-y-3">
+<h2 class="text-lg font-bold text-primary">车辆信息</h2>
+<!-- Vehicle Name Input Row -->
+<div class="bg-surface-container-low rounded-xl px-4 py-3.5 flex items-center justify-between gap-3">
+<label class="text-[15px] font-medium text-on-surface shrink-0" for="vehicle-name">车辆名称</label>
+<input aria-label="车辆名称" class="w-full text-right bg-transparent border-0 p-0 text-[15px] font-medium text-primary focus:ring-0 tabular-nums" id="vehicle-name" type="text" value="沪A·88888"/>
+</div>
+<!-- Two-Column Summary Tiles -->
+<div class="grid grid-cols-2 gap-3">
+<div class="bg-surface-container-low rounded-xl p-4 flex flex-col justify-between gap-1.5">
+<span class="text-xs text-on-surface-variant">累计记录</span>
+<div class="text-xl font-bold text-primary tabular-nums">48 <span class="text-sm font-medium text-on-surface-variant">笔</span></div>
+</div>
+<div class="bg-surface-container-low rounded-xl p-4 flex flex-col justify-between gap-1.5">
+<span class="text-xs text-on-surface-variant">最新里程</span>
+<div class="text-xl font-bold text-primary tabular-nums">32,500 <span class="text-sm font-medium text-on-surface-variant">km</span></div>
+</div>
+</div>
+</section>
+<!-- Data Management Section -->
+<section class="space-y-3">
+<h2 class="text-lg font-bold text-primary">数据管理</h2>
+<div class="divide-y divide-surface-container-high">
+<button class="w-full py-4 flex items-center justify-between text-left hover:bg-surface-container-low active:bg-surface-container-highest transition-colors duration-150 px-1 -mx-1 rounded-lg" onclick="showToast('正在生成 JSON 备份文件...')" type="button">
+<span class="text-[15px] font-medium text-on-surface">导出备份 (JSON)</span>
+<span class="material-symbols-outlined text-outline text-xl" data-icon="chevron_right">chevron_right</span>
+</button>
+<button class="w-full py-4 flex items-center justify-between text-left hover:bg-surface-container-low active:bg-surface-container-highest transition-colors duration-150 px-1 -mx-1 rounded-lg" onclick="showToast('请选择本地 JSON 备份文件')" type="button">
+<span class="text-[15px] font-medium text-on-surface">从备份恢复</span>
+<span class="material-symbols-outlined text-outline text-xl" data-icon="chevron_right">chevron_right</span>
+</button>
+<button class="w-full py-4 flex items-center justify-between text-left hover:bg-surface-container-low active:bg-surface-container-highest transition-colors duration-150 px-1 -mx-1 rounded-lg" onclick="showToast('已导出 CSV 表格至本地')" type="button">
+<span class="text-[15px] font-medium text-on-surface">导出表格 (CSV)</span>
+<span class="material-symbols-outlined text-outline text-xl" data-icon="chevron_right">chevron_right</span>
+</button>
+</div>
+<p class="text-[13px] text-on-surface-variant pt-1">上次备份 12月1日</p>
+</section>
+<!-- Danger Zone & Version Footer -->
+<section class="pt-2 space-y-6">
+<button class="w-full py-3.5 rounded-[10px] bg-surface-container-low text-error text-[15px] font-medium hover:bg-error-container/40 active:bg-error-container/70 transition-colors duration-150" onclick="openClearModal()" type="button">
+        清空全部数据
+      </button>
+<p class="text-xs text-outline text-center tabular-nums">v2.0 · 数据仅存本机</p>
+</section>
+</main>
+<!-- Flat BottomNavBar -->
+<nav aria-label="主导航" class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 h-16 bg-surface-container-lowest dark:bg-primary">
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#" onclick="event.preventDefault(); showToast('切换至：记一笔')">
+<span class="material-symbols-outlined text-2xl" data-icon="edit_note">edit_note</span>
+<span class="font-label text-xs tabular-nums mt-0.5">记一笔</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#" onclick="event.preventDefault(); showToast('切换至：明细')">
+<span class="material-symbols-outlined text-2xl" data-icon="receipt_long">receipt_long</span>
+<span class="font-label text-xs tabular-nums mt-0.5">明细</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#" onclick="event.preventDefault(); showToast('切换至：统计')">
+<span class="material-symbols-outlined text-2xl" data-icon="bar_chart">bar_chart</span>
+<span class="font-label text-xs tabular-nums mt-0.5">统计</span>
+</a>
+<a aria-current="page" class="flex flex-col items-center justify-center text-primary dark:text-on-primary-fixed font-bold p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest dark:active:bg-primary-fixed-dim transition-colors duration-150 rounded-lg" href="#">
+<span class="material-symbols-outlined text-2xl" data-icon="settings" data-weight="fill" style="font-variation-settings: 'FILL' 1;">settings</span>
+<span class="font-label text-xs tabular-nums mt-0.5">设置</span>
+</a>
+</nav>
+<!-- Minimalist Toast -->
+<div class="fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-primary text-on-primary-fixed text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-200 whitespace-nowrap" id="toast">
+    提示信息
+  </div>
+<!-- Clear Data Confirmation Modal -->
+<div class="fixed inset-0 z-50 hidden items-center justify-center bg-primary/40 px-6" id="clear-modal">
+<div class="w-full max-w-xs bg-surface-container-lowest rounded-xl p-5 space-y-4">
+<div class="space-y-1.5">
+<h3 class="text-base font-bold text-primary">清空全部数据</h3>
+<p class="text-[13px] text-on-surface-variant">此操作将永久删除本机保存的所有车辆记录与里程数据，且无法恢复。</p>
+</div>
+<div class="grid grid-cols-2 gap-2.5 pt-1">
+<button class="py-2.5 rounded-[10px] bg-surface-container text-sm font-medium text-primary hover:bg-surface-container-high transition-colors" onclick="closeClearModal()" type="button">
+          取消
+        </button>
+<button class="py-2.5 rounded-[10px] bg-error text-on-error text-sm font-medium hover:opacity-90 transition-opacity" onclick="confirmClearData()" type="button">
+          确认清空
+        </button>
+</div>
+</div>
+</div>
+<script>
+    let toastTimer;
+    function showToast(message) {
+      const toast = document.getElementById('toast');
+      toast.textContent = message;
+      toast.classList.remove('opacity-0');
+      toast.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toast.classList.remove('opacity-100');
+        toast.classList.add('opacity-0');
+      }, 2000);
+    }
+
+    function openClearModal() {
+      const modal = document.getElementById('clear-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeClearModal() {
+      const modal = document.getElementById('clear-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function confirmClearData() {
+      closeClearModal();
+      showToast('已清空本机全部数据');
+    }
+  </script>
+</body></html>

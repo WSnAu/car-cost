@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <title>车账本</title>
-  <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
@@ -27,12 +27,14 @@
       <h1 id="title">记一笔</h1>
       <span class="car-sub" id="carBadge" hidden></span>
     </div>
+
     <!-- 记账 -->
     <section id="view-add" class="view active">
       <form id="form" autocomplete="off" novalidate>
+        <div class="section-label">选择分类</div>
         <div class="type-grid" id="typeGrid"></div>
 
-        <div class="card form-card">
+        <div class="amount-frame">
           <label class="amount-box" id="amountBox">
             <div class="amount-head"><span id="amountLabel">金额</span></div>
             <div class="amount-input-row">
@@ -55,7 +57,9 @@
               </div>
             </div>
           </div>
+        </div>
 
+        <div class="field-list">
           <label class="field">
             <span>日期</span>
             <input type="date" name="date" required>
@@ -98,33 +102,35 @@
 
     <!-- 统计 -->
     <section id="view-stats" class="view">
-      <div class="year-nav" id="yearNav">
-        <button type="button" class="year-btn" id="yearPrev" aria-label="上一年">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
-        </button>
-        <span class="year-label" id="yearLabel">2026 年</span>
-        <button type="button" class="year-btn" id="yearNext" aria-label="下一年">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
+      <div class="stats-toolbar">
+        <div class="year-nav" id="yearNav">
+          <button type="button" class="year-btn" id="yearPrev" aria-label="上一年">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <span class="year-label" id="yearLabel">2026 年</span>
+          <button type="button" class="year-btn" id="yearNext" aria-label="下一年">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
       </div>
 
-      <div class="card kpi-grid" id="statsSummary"></div>
+      <div class="kpi-grid" id="statsSummary"></div>
 
-      <div class="card">
-        <div class="card-head">
+      <div class="section-block">
+        <div class="section-head">
           <h2>每月支出</h2>
           <span class="chart-readout" id="chartReadout"></span>
         </div>
         <div id="monthChart"></div>
       </div>
 
-      <div class="card">
-        <div class="card-head"><h2>分类支出</h2></div>
+      <div class="section-block">
+        <div class="section-head"><h2>分类支出</h2></div>
         <div id="catList"></div>
       </div>
 
-      <div class="card">
-        <div class="card-head"><h2>油耗</h2></div>
+      <div class="section-block">
+        <div class="section-head"><h2>油耗</h2></div>
         <div id="fuelSummary"></div>
         <div id="fuelList"></div>
       </div>
@@ -132,44 +138,45 @@
 
     <!-- 设置 -->
     <section id="view-settings" class="view">
-      <div class="card">
-        <label class="field">
+      <div class="settings-section">
+        <h2 class="section-label">车辆信息</h2>
+        <label class="surface-input-row">
           <span>车辆名称</span>
           <input type="text" id="carName" enterkeyhint="done" placeholder="选填">
         </label>
         <div class="meta-strip" id="metaStrip"></div>
       </div>
 
-      <div class="card">
-        <button type="button" class="row-btn" id="exportJson">
-          <span>导出备份 (JSON)</span>
-          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
-        <button type="button" class="row-btn" id="importJson">
-          <span>从备份恢复</span>
-          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
-        <input type="file" id="importFile" accept=".json,application/json" hidden>
-        <button type="button" class="row-btn" id="exportCsv">
-          <span>导出表格 (CSV)</span>
-          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
-        </button>
-      </div>
-      <p class="group-note" id="backupInfo"></p>
-
-      <div class="card">
-        <button type="button" class="row-btn danger" id="clearAll">
-          <span>清空全部数据</span>
-        </button>
+      <div class="settings-section">
+        <h2 class="section-label">数据管理</h2>
+        <div class="flat-list">
+          <button type="button" class="row-btn" id="exportJson">
+            <span>导出备份 (JSON)</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <button type="button" class="row-btn" id="importJson">
+            <span>从备份恢复</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <input type="file" id="importFile" accept=".json,application/json" hidden>
+          <button type="button" class="row-btn" id="exportCsv">
+            <span>导出表格 (CSV)</span>
+            <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+        <p class="group-note" id="backupInfo"></p>
       </div>
 
-      <p class="footnote">v1.4 · 数据仅存本机</p>
+      <div class="settings-danger">
+        <button type="button" class="btn danger-soft" id="clearAll">清空全部数据</button>
+      </div>
+
+      <p class="footnote">v2.0 · 数据仅存本机</p>
     </section>
   </main>
 
-  <div class="tabbar-wrap">
-    <nav class="tabbar" id="tabbar" aria-label="主导航">
-      <div class="tab-indicator" id="tabIndicator" aria-hidden="true"></div>
+  <nav class="tabbar" id="tabbar" aria-label="主导航">
+    <div class="tabbar-inner">
       <button data-view="add" class="active">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 8.4v7.2M8.4 12h7.2"/></svg>
         <span>记一笔</span>
@@ -186,11 +193,12 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h8.2M16.2 7H20M4 12h3.2M11.2 12H20M4 17h10.2M18.2 17H20"/><circle cx="14.2" cy="7" r="2.1"/><circle cx="9.2" cy="12" r="2.1"/><circle cx="16.2" cy="17" r="2.1"/></svg>
         <span>设置</span>
       </button>
-    </nav>
-  </div>
+    </div>
+  </nav>
 
   <div class="sheet-backdrop" id="sheetBackdrop" hidden>
     <div class="action-sheet" role="dialog" aria-modal="true" aria-labelledby="sheetMsg">
+      <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-group">
         <p class="sheet-msg" id="sheetMsg"></p>
         <button type="button" class="sheet-btn" id="sheetOk"></button>

@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" name="viewport"/>
+<title>车账本 - 记一笔</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-high": "#e8e8e8",
+            "secondary-container": "#d4d4d4",
+            "error-container": "#ffdad6",
+            "tertiary-fixed-dim": "#005229",
+            "on-primary-fixed-variant": "#e2e2e2",
+            "on-error-container": "#410002",
+            "on-tertiary-fixed": "#ffffff",
+            "on-primary-container": "#ffffff",
+            "error": "#ba1a1a",
+            "on-secondary-fixed-variant": "#3a3c3c",
+            "surface-container-low": "#f3f3f4",
+            "inverse-primary": "#c6c6c6",
+            "inverse-on-surface": "#f0f1f1",
+            "surface-variant": "#e2e2e2",
+            "on-secondary": "#ffffff",
+            "on-secondary-container": "#1a1c1c",
+            "surface-tint": "#5e5e5e",
+            "background": "#f9f9f9",
+            "surface-container-lowest": "#ffffff",
+            "on-tertiary": "#85faa9",
+            "surface-container": "#eeeeee",
+            "primary-fixed-dim": "#474747",
+            "primary-container": "#3b3b3b",
+            "tertiary": "#004522",
+            "tertiary-container": "#008647",
+            "on-error": "#ffffff",
+            "primary": "#000000",
+            "primary-fixed": "#5e5e5e",
+            "surface-bright": "#f9f9f9",
+            "surface-container-highest": "#e2e2e2",
+            "outline-variant": "#c6c6c6",
+            "tertiary-fixed": "#006d38",
+            "on-tertiary-fixed-variant": "#85faa9",
+            "secondary": "#5d5f5f",
+            "on-tertiary-container": "#ffffff",
+            "secondary-fixed": "#c6c6c7",
+            "on-secondary-fixed": "#1a1c1c",
+            "surface": "#f9f9f9",
+            "on-surface-variant": "#474747",
+            "surface-dim": "#dadada",
+            "on-primary": "#e2e2e2",
+            "on-primary-fixed": "#ffffff",
+            "secondary-fixed-dim": "#aaabab",
+            "on-background": "#1a1c1c",
+            "on-surface": "#1a1c1c",
+            "outline": "#777777",
+            "inverse-surface": "#2f3131"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Noto Sans"
+            ],
+            "display": [
+              "Noto Sans"
+            ],
+            "body": [
+              "Noto Sans"
+            ],
+            "label": [
+              "Noto Sans"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: 'Noto Sans', -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+  </head>
+<body class="bg-surface-container-lowest text-on-surface min-h-screen pb-24 antialiased">
+<div class="max-w-md mx-auto px-4 pt-5">
+<!-- 1. Header -->
+<header class="flex items-center justify-between mb-6">
+<h1 class="text-[32px] font-bold tracking-tight text-primary leading-none">记一笔</h1>
+<button class="inline-flex items-center gap-1.5 bg-surface-container hover:bg-surface-container-highest active:bg-surface-container-highest transition-colors px-3 py-1.5 rounded-full" type="button">
+<span class="material-symbols-outlined text-[16px] text-primary">directions_car</span>
+<span class="text-xs font-medium text-primary tabular-nums">沪A·88888</span>
+</button>
+</header>
+<!-- 2. Category Tile Grid -->
+<section class="mb-6">
+<h2 class="text-lg font-bold text-primary mb-3">选择分类</h2>
+<div class="grid grid-cols-4 gap-2.5" id="category-grid">
+<!-- 加油 (Selected) -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-primary bg-surface-container-lowest transition-colors" data-category="加油" type="button">
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">local_gas_station</span>
+<span class="text-xs font-medium text-primary">加油</span>
+</button>
+<!-- 高速费 -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-transparent bg-surface-container-low hover:bg-surface-container active:bg-surface-container-highest transition-colors" data-category="高速费" type="button">
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">toll</span>
+<span class="text-xs font-medium text-on-surface">高速费</span>
+</button>
+<!-- 保养维修 -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-transparent bg-surface-container-low hover:bg-surface-container active:bg-surface-container-highest transition-colors" data-category="保养维修" type="button">
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">build</span>
+<span class="text-xs font-medium text-on-surface">保养维修</span>
+</button>
+<!-- 保险 -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-transparent bg-surface-container-low hover:bg-surface-container active:bg-surface-container-highest transition-colors" data-category="保险" type="button">
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">verified_user</span>
+<span class="text-xs font-medium text-on-surface">保险</span>
+</button>
+<!-- 停车 -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-transparent bg-surface-container-low hover:bg-surface-container active:bg-surface-container-highest transition-colors" data-category="停车" type="button">
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">local_parking</span>
+<span class="text-xs font-medium text-on-surface">停车</span>
+</button>
+<!-- 洗车 -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-transparent bg-surface-container-low hover:bg-surface-container active:bg-surface-container-highest transition-colors" data-category="洗车" type="button">
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">local_car_wash</span>
+<span class="text-xs font-medium text-on-surface">洗车</span>
+</button>
+<!-- 其他支出 -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-transparent bg-surface-container-low hover:bg-surface-container active:bg-surface-container-highest transition-colors" data-category="其他支出" type="button">
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">more_horiz</span>
+<span class="text-xs font-medium text-on-surface">其他支出</span>
+</button>
+<!-- 顺风车 (With Green Income Pill) -->
+<button class="category-tile relative flex flex-col items-center justify-center py-3 px-1 rounded-xl border-2 border-transparent bg-surface-container-low hover:bg-surface-container active:bg-surface-container-highest transition-colors" data-category="顺风车" type="button">
+<span class="absolute -top-2 left-1/2 -translate-x-1/2 bg-tertiary-container text-on-tertiary-container text-[10px] font-bold px-2 py-0.5 rounded-full leading-tight whitespace-nowrap">收入</span>
+<span class="material-symbols-outlined text-[24px] text-primary mb-1.5">hail</span>
+<span class="text-xs font-medium text-on-surface">顺风车</span>
+</button>
+</div>
+</section>
+<!-- 3. Framed Amount Input -->
+<section class="mb-5">
+<div class="border-2 border-primary rounded-xl bg-surface-container-lowest overflow-hidden">
+<!-- Upper Half: Amount -->
+<div class="px-4 pt-3.5 pb-3">
+<label class="block text-xs font-medium text-on-surface-variant mb-1" for="amount-input">金额</label>
+<div class="flex items-baseline gap-1.5">
+<span class="text-2xl font-bold text-primary select-none">¥</span>
+<input class="w-full text-4xl font-bold tabular-nums text-primary bg-transparent border-none p-0 focus:ring-0 focus:outline-none placeholder:text-outline-variant" id="amount-input" placeholder="0.00" step="0.01" type="number" value="320.00"/>
+</div>
+</div>
+<!-- Lower Half: Fuel Sub-inputs -->
+<div class="grid grid-cols-2 border-t border-surface-container-high divide-x divide-surface-container-high" id="fuel-sub-inputs">
+<div class="px-4 py-2.5">
+<label class="block text-xs text-on-surface-variant mb-0.5" for="unit-price">单价</label>
+<div class="flex items-baseline gap-1">
+<input class="w-full text-[15px] font-medium tabular-nums text-primary bg-transparent border-none p-0 focus:ring-0 focus:outline-none placeholder:text-outline" id="unit-price" placeholder="7.85" step="0.01" type="number"/>
+<span class="text-xs text-outline shrink-0">元/升</span>
+</div>
+</div>
+<div class="px-4 py-2.5">
+<label class="block text-xs text-on-surface-variant mb-0.5" for="fuel-volume">油量</label>
+<div class="flex items-baseline gap-1">
+<input class="w-full text-[15px] font-medium tabular-nums text-primary bg-transparent border-none p-0 focus:ring-0 focus:outline-none placeholder:text-outline" id="fuel-volume" placeholder="40.76" step="0.01" type="number"/>
+<span class="text-xs text-outline shrink-0">升</span>
+</div>
+</div>
+</div>
+</div>
+</section>
+<!-- 4. Flat Form List -->
+<section class="mb-6">
+<div class="divide-y divide-surface-container-high border-t border-b border-surface-container-high">
+<!-- 日期 -->
+<div class="flex items-center justify-between py-3.5">
+<label class="text-[15px] text-primary shrink-0" for="date-input">日期</label>
+<div class="flex items-center gap-1">
+<input class="text-[15px] tabular-nums text-on-surface-variant bg-transparent border-none p-0 text-right focus:ring-0 focus:outline-none" id="date-input" type="date" value="2026-12-10"/>
+</div>
+</div>
+<!-- 里程 -->
+<div class="flex items-center justify-between py-3.5 gap-4">
+<label class="text-[15px] text-primary shrink-0" for="mileage-input">里程</label>
+<input class="w-full text-[15px] tabular-nums text-primary bg-transparent border-none p-0 text-right focus:ring-0 focus:outline-none placeholder:text-outline" id="mileage-input" placeholder="选填 (上次 32500 km)" type="number"/>
+</div>
+<!-- 本次加满 -->
+<div class="flex items-center justify-between py-3.5" id="full-tank-row">
+<span class="text-[15px] text-primary">本次加满</span>
+<button aria-checked="true" class="relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent bg-primary transition-colors duration-200 ease-in-out focus:outline-none" id="full-tank-toggle" role="switch" type="button">
+<span class="pointer-events-none inline-block h-5 w-5 transform rounded-full bg-surface-container-lowest transition duration-200 ease-in-out translate-x-5" id="full-tank-knob"></span>
+</button>
+</div>
+<!-- 备注 -->
+<div class="flex items-center justify-between py-3.5 gap-4">
+<label class="text-[15px] text-primary shrink-0" for="note-input">备注</label>
+<input class="w-full text-[15px] text-primary bg-transparent border-none p-0 text-right focus:ring-0 focus:outline-none placeholder:text-outline" id="note-input" placeholder="选填" type="text"/>
+</div>
+</div>
+</section>
+<!-- 5. Primary Action -->
+<section class="mb-6">
+<button class="w-full bg-primary hover:bg-primary-container active:bg-primary-fixed-dim text-on-primary-fixed font-bold text-[15px] py-3.5 rounded-[10px] transition-colors" id="save-btn" type="button">
+        保存
+      </button>
+</section>
+</div>
+<!-- 6. Flat Bottom Bar -->
+<nav class="fixed bottom-0 left-0 w-full z-50 flex justify-around items-center px-2 h-16 bg-surface-container-lowest dark:bg-primary border-t border-surface-container-high dark:border-primary-container">
+<a class="flex flex-col items-center justify-center text-primary dark:text-on-primary-fixed font-bold p-2" href="#">
+<span class="material-symbols-outlined text-[24px] mb-0.5" style="font-variation-settings: 'FILL' 1;">edit_note</span>
+<span class="font-label text-xs tabular-nums">记一笔</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[24px] mb-0.5">receipt_long</span>
+<span class="font-label text-xs tabular-nums">明细</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[24px] mb-0.5">bar_chart</span>
+<span class="font-label text-xs tabular-nums">统计</span>
+</a>
+<a class="flex flex-col items-center justify-center text-on-surface-variant dark:text-outline p-2 hover:bg-surface-container-low dark:hover:bg-primary-container active:bg-surface-container-highest transition-colors duration-150" href="#">
+<span class="material-symbols-outlined text-[24px] mb-0.5">settings</span>
+<span class="font-label text-xs tabular-nums">设置</span>
+</a>
+</nav>
+<script>
+    // Category tile selection logic
+    const tiles = document.querySelectorAll('.category-tile');
+    const fuelSubInputs = document.getElementById('fuel-sub-inputs');
+    const fullTankRow = document.getElementById('full-tank-row');
+
+    tiles.forEach(tile => {
+      tile.addEventListener('click', () => {
+        tiles.forEach(t => {
+          t.classList.remove('border-primary', 'bg-surface-container-lowest');
+          t.classList.add('border-transparent', 'bg-surface-container-low');
+        });
+        tile.classList.remove('border-transparent', 'bg-surface-container-low');
+        tile.classList.add('border-primary', 'bg-surface-container-lowest');
+
+        const isFuel = tile.dataset.category === '加油';
+        fuelSubInputs.style.display = isFuel ? 'grid' : 'none';
+        fullTankRow.style.display = isFuel ? 'flex' : 'none';
+      });
+    });
+
+    // Toggle switch logic
+    const toggleBtn = document.getElementById('full-tank-toggle');
+    const toggleKnob = document.getElementById('full-tank-knob');
+    let isChecked = true;
+
+    toggleBtn.addEventListener('click', () => {
+      isChecked = !isChecked;
+      toggleBtn.setAttribute('aria-checked', isChecked);
+      if (isChecked) {
+        toggleBtn.classList.remove('bg-surface-container-highest');
+        toggleBtn.classList.add('bg-primary');
+        toggleKnob.classList.remove('translate-x-0');
+        toggleKnob.classList.add('translate-x-5');
+      } else {
+        toggleBtn.classList.remove('bg-primary');
+        toggleBtn.classList.add('bg-surface-container-highest');
+        toggleKnob.classList.remove('translate-x-5');
+        toggleKnob.classList.add('translate-x-0');
+      }
+    });
+
+    // Save button feedback
+    const saveBtn = document.getElementById('save-btn');
+    saveBtn.addEventListener('click', () => {
+      const originalText = saveBtn.textContent.trim();
+      saveBtn.textContent = '已保存';
+      setTimeout(() => {
+        saveBtn.textContent = originalText;
+      }, 1200);
+    });
+  </script>
+</body></html>

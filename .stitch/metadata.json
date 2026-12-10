@@ -1,0 +1,38 @@
+{
+  "projectId": "658292144227830360",
+  "title": "车账本 UI 重构",
+  "designSystem": {
+    "name": "assets/2813856918906237940",
+    "displayName": "车账本极简风"
+  },
+  "screens": [
+    {
+      "slug": "add",
+      "id": "19fddb3967724a858e8c07de7fea5bb0",
+      "title": "车账本 - 记一笔",
+      "deviceType": "MOBILE",
+      "file": ".stitch/designs/add.html"
+    },
+    {
+      "slug": "list",
+      "id": "535dbbebae544bdc83c50ddfbba6b003",
+      "title": "车账本 - 明细",
+      "deviceType": "MOBILE",
+      "file": ".stitch/designs/list.html"
+    },
+    {
+      "slug": "stats",
+      "id": "94c4585f6e4f4fff9e0227daeb7ea61b",
+      "title": "车账本 - 统计",
+      "deviceType": "MOBILE",
+      "file": ".stitch/designs/stats.html"
+    },
+    {
+      "slug": "settings",
+      "id": "224a8699b3234c91a39da334ee7156f7",
+      "title": "车账本 - 设置",
+      "deviceType": "MOBILE",
+      "file": ".stitch/designs/settings.html"
+    }
+  ]
+}
