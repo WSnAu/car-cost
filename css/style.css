@@ -1050,11 +1050,42 @@ body.kb-open .tabbar {
 .settings-danger {
   margin-top: 8px;
 }
-.footnote {
-  margin: 22px 0 4px;
-  text-align: center;
-  font-size: 12px;
+#aboutToggle .chev {
+  transition: transform 0.2s var(--ease);
+}
+#aboutToggle[aria-expanded="true"] .chev {
+  transform: rotate(90deg);
+}
+.about-box {
+  margin-top: 10px;
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.about-desc {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-2);
+}
+.about-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-top: 1px solid var(--sep);
+  font-size: 13px;
+}
+.about-row span {
   color: var(--muted);
+  flex-shrink: 0;
+}
+.about-row b {
+  font-weight: 500;
+  color: var(--text);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 .empty {

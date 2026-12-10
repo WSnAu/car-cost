@@ -619,6 +619,13 @@ $('#clearAll').addEventListener('click', async () => {
   toast('已清空');
 });
 
+$('#aboutToggle').addEventListener('click', () => {
+  const panel = $('#aboutPanel');
+  const open = panel.classList.toggle('collapsed') === false;
+  $('#aboutToggle').setAttribute('aria-expanded', String(open));
+  panel.setAttribute('aria-hidden', String(!open));
+});
+
 // ---------- 启动 ----------
 async function refresh() {
   records = (await db.getAll()).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
