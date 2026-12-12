@@ -16,21 +16,22 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body data-view="add">
-  <header class="topbar" id="topbar">
-    <div class="topbar-inline">
+  <header class="page-header" id="pageHeader">
+    <div class="page-header-inner">
       <button type="button" class="back-btn" id="backBtn" hidden>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
-        <span>明细</span>
+        <span>返回</span>
       </button>
-      <span class="inline-title" id="inlineTitle">记一笔</span>
+      <h1 id="title">记一笔</h1>
+      <button type="button" class="car-pill is-empty" id="carBadge" aria-label="设置车辆名称">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 14.5 6.8 9.2A2 2 0 0 1 8.7 8h6.6a2 2 0 0 1 1.9 1.2L19 14.5"/><rect x="4" y="14" width="16" height="4.5" rx="1.5"/><circle cx="7.5" cy="18.5" r="1"/><circle cx="16.5" cy="18.5" r="1"/></svg>
+        <span id="carBadgeText">设车名</span>
+      </button>
+      <button type="button" class="header-danger" id="deleteBtn" hidden>删除</button>
     </div>
   </header>
 
   <main>
-    <div class="large-header" id="largeHeader">
-      <h1 id="title">记一笔</h1>
-      <span class="car-sub" id="carBadge" hidden></span>
-    </div>
 
     <!-- 记账 -->
     <section id="view-add" class="view active">
@@ -51,13 +52,27 @@
               <div class="fuel-pair" id="fuelFields">
                 <label class="pair-cell" data-key="price">
                   <span class="cell-head">单价</span>
-                  <input type="text" inputmode="decimal" name="price" placeholder="0.00">
+                  <div class="pair-input-row">
+                    <input type="text" inputmode="decimal" name="price" placeholder="0.00">
+                    <span class="unit">元/L</span>
+                  </div>
                 </label>
                 <label class="pair-cell" data-key="liters">
                   <span class="cell-head">油量</span>
-                  <input type="text" inputmode="decimal" name="liters" placeholder="0.00">
+                  <div class="pair-input-row">
+                    <input type="text" inputmode="decimal" name="liters" placeholder="0.00">
+                    <span class="unit">L</span>
+                  </div>
                 </label>
               </div>
+              <label class="fuel-full-row toggle" id="fullRow">
+                <span class="full-text">
+                  <span>本次加满</span>
+                  <small>用于测算百公里油耗</small>
+                </span>
+                <input type="checkbox" name="full" checked>
+                <span class="switch" aria-hidden="true"></span>
+              </label>
             </div>
           </div>
         </div>
@@ -70,18 +85,11 @@
 
           <label class="field">
             <span>里程</span>
-            <input type="text" inputmode="numeric" name="odometer" placeholder="必填">
+            <span class="field-input-wrap">
+              <input type="text" inputmode="numeric" name="odometer" placeholder="必填">
+              <span class="unit">km</span>
+            </span>
           </label>
-
-          <div class="collapse-wrap" id="fullRowWrap">
-            <div class="collapse-inner">
-              <label class="field toggle" id="fullRow">
-                <span>本次加满</span>
-                <input type="checkbox" name="full" checked>
-                <span class="switch" aria-hidden="true"></span>
-              </label>
-            </div>
-          </div>
 
           <label class="field">
             <span>备注</span>
@@ -92,7 +100,6 @@
         <div class="save-bar">
           <button type="button" class="btn primary" id="saveBtn">保存</button>
         </div>
-        <button type="button" class="link-danger" id="deleteBtn" hidden>删除这条记录</button>
       </form>
     </section>
 

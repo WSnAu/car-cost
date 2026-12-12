@@ -11,6 +11,7 @@ const F = form.elements;
 let records = [];
 let fuel = { segments: [], byId: new Map() };
 const LAST_TYPE_KEY = 'lastType';
+const LAST_PRICE_KEY = 'lastFuelPrice';
 const savedType = () => { const t = localStorage.getItem(LAST_TYPE_KEY); return TYPES.some(x => x.id === t) ? t : 'fuel'; };
 let currentType = savedType();
 let activeView = 'add';
@@ -20,8 +21,10 @@ let selectedMonth = -1;
 let lastSummary = null;
 let dirty = { list: true, stats: true };
 let editing = null;          // 正在编辑的记录
+let editSnapshot = '';
 let listScroll = 0;
 let derived = 'liters';      // 当前由程序自动计算的字段：amount / price / liters
+let fuelEdited = [];         // 最近手动修改的字段（最多 2 个）
 
 // ---------- 工具 ----------
 const money = v => '¥' + (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -40,12 +43,10 @@ function toast(msg) {
   toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
 }
 
-// ---------- 顶部大标题滚动收起 ----------
+// ---------- 页头滚动高亮 ----------
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function syncTopbarScroll() {
-  const y = window.scrollY;
-  $('#topbar').classList.toggle('scrolled', y > 34);
-  $('#largeHeader').style.opacity = reducedMotion.matches ? '' : String(Math.max(0, 1 - Math.min(1, y / 38)));
+  $('#pageHeader').classList.toggle('scrolled', window.scrollY > 8);
 }
 let scrollRaf = 0;
 window.addEventListener('scroll', () => {
@@ -63,13 +64,13 @@ function show(view, scrollY = 0) {
   document.body.dataset.view = view;
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   const isEdit = view === 'add' && !!editing;
+  document.body.classList.toggle('is-editing', isEdit);
   const navView = isEdit ? 'list' : view;
   tabbar.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.view === navView));
   $('#backBtn').hidden = !isEdit;
-  $('#topbar').classList.toggle('editing', isEdit);
-  const heading = isEdit ? '编辑记录' : TITLES[view];
-  $('#title').textContent = heading;
-  $('#inlineTitle').textContent = heading;
+  $('#deleteBtn').hidden = !isEdit;
+  $('#carBadge').hidden = isEdit || view === 'settings';
+  $('#title').textContent = isEdit ? '编辑记录' : TITLES[view];
   if (view === 'list' && dirty.list) { renderList(); dirty.list = false; }
   if (view === 'stats' && dirty.stats) { renderStats(); dirty.stats = false; }
   if (view === 'settings') renderMetaStrip();
@@ -200,18 +201,46 @@ function setType(type) {
   document.querySelectorAll('#typeGrid button').forEach(b => b.classList.toggle('active', b.dataset.type === type));
   const isFuel = type === 'fuel';
   const fuelWrap = $('#fuelFieldsWrap');
-  const fullWrap = $('#fullRowWrap');
   fuelWrap.classList.toggle('collapsed', !isFuel);
-  fullWrap.classList.toggle('collapsed', !isFuel);
   fuelWrap.inert = !isFuel;
-  fullWrap.inert = !isFuel;
   fuelWrap.setAttribute('aria-hidden', String(!isFuel));
-  fullWrap.setAttribute('aria-hidden', String(!isFuel));
   $('#amountLabel').textContent = t.income ? '收入' : '金额';
   $('#amountBox').classList.toggle('is-income', !!t.income);
   markAuto();
   clearErrors();
   updateOdoHint();
+  if (isFuel) prefillFuelPrice();
+}
+
+function serializeForm() {
+  return JSON.stringify({
+    type: currentType,
+    date: F.date.value,
+    amount: F.amount.value.trim(),
+    price: F.price.value.trim(),
+    liters: F.liters.value.trim(),
+    odometer: F.odometer.value.trim(),
+    full: F.full.checked,
+    note: F.note.value.trim(),
+  });
+}
+
+function getLastFuelPrice() {
+  const lastFuel = records.find(r => r.type === 'fuel' && r.price > 0);
+  if (lastFuel) return lastFuel.price;
+  const saved = num(localStorage.getItem(LAST_PRICE_KEY));
+  return saved > 0 ? saved : null;
+}
+
+function prefillFuelPrice() {
+  if (editing || currentType !== 'fuel') return;
+  if (F.price.value || F.amount.value || F.liters.value) return;
+  const lastPrice = getLastFuelPrice();
+  if (!lastPrice) return;
+  F.price.value = lastPrice;
+  fuelEdited = ['price'];
+  derived = 'liters';
+  markAuto();
 }
 
 function markAuto() {
@@ -243,17 +272,20 @@ function updateOdoHint() {
   const last = records.filter(r => r.odometer > 0 && (!editing || r.id !== editing.id))
     .sort((a, b) => b.odometer - a.odometer)[0];
   F.odometer.placeholder = last
-    ? `上次 ${last.odometer} km`
+    ? `上次 ${last.odometer.toLocaleString('zh-CN')}`
     : (currentType === 'fuel' ? '必填' : '选填');
 }
 
-// 金额 = 单价 × 升数：任意改一个输入字段，就重算当前派生字段
+// 金额 = 单价 × 升数：记住最近输入的两个字段，自动算第三个
 const FUEL_KEYS = ['amount', 'price', 'liters'];
 
 function recalcFuel() {
   const v = { amount: num(F.amount.value), price: num(F.price.value), liters: num(F.liters.value) };
   const [x, y] = FUEL_KEYS.filter(k => k !== derived);
-  if (!(v[x] > 0 && v[y] > 0)) return;
+  if (!(v[x] > 0 && v[y] > 0)) {
+    if (!fuelEdited.includes(derived)) F[derived].value = '';
+    return;
+  }
   const out = derived === 'amount' ? v.price * v.liters
     : derived === 'liters' ? v.amount / v.price
     : v.amount / v.liters;
@@ -262,13 +294,25 @@ function recalcFuel() {
 
 FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   if (currentType !== 'fuel') return;
-  if (k === derived) { derived = k === 'liters' ? 'amount' : 'liters'; markAuto(); }
+  if (num(F[k].value) > 0) {
+    fuelEdited = [...fuelEdited.filter(x => x !== k), k].slice(-2);
+  } else {
+    fuelEdited = fuelEdited.filter(x => x !== k);
+  }
+  if (fuelEdited.length === 2) {
+    derived = FUEL_KEYS.find(x => !fuelEdited.includes(x));
+  } else if (k === derived) {
+    derived = k === 'liters' ? 'amount' : 'liters';
+  }
+  markAuto();
   recalcFuel();
 }));
 
 function resetForm() {
   editing = null;
+  editSnapshot = '';
   derived = 'liters';
+  fuelEdited = [];
   form.reset();
   F.date.value = today();
   F.full.checked = true;
@@ -283,6 +327,7 @@ function startEdit(id) {
   listScroll = window.scrollY;
   editing = r;
   derived = r.price > 0 ? 'liters' : 'price';
+  fuelEdited = FUEL_KEYS.filter(k => k !== derived);
   form.reset();
   F.date.value = r.date;
   F.amount.value = r.amount;
@@ -294,6 +339,7 @@ function startEdit(id) {
   $('#deleteBtn').hidden = false;
   $('#saveBtn').textContent = '保存修改';
   setType(r.type);
+  editSnapshot = serializeForm();
   show('add');
 }
 
@@ -328,6 +374,33 @@ async function saveRecord() {
     if (!(rec.odometer > 0)) return fail(F.odometer, '填上里程表读数，用来算油耗');
   }
 
+  if (rec.odometer > 0) {
+    const byDate = records
+      .filter(r => r.odometer > 0 && (!editing || r.id !== editing.id))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    const prev = byDate.filter(r => r.date <= rec.date).pop();
+    const next = byDate.find(r => r.date > rec.date);
+    if (prev && rec.odometer < prev.odometer) {
+      const ok = await confirmSheet(
+        `填写的里程（${rec.odometer.toLocaleString('zh-CN')} km）小于 ${prev.date} 的记录（${prev.odometer.toLocaleString('zh-CN')} km），确定没少输数字吗？`,
+        '仍然保存',
+        false
+      );
+      if (!ok) return F.odometer.focus();
+    } else if (next && rec.odometer > next.odometer) {
+      const ok = await confirmSheet(
+        `填写的里程（${rec.odometer.toLocaleString('zh-CN')} km）大于后续 ${next.date} 的记录（${next.odometer.toLocaleString('zh-CN')} km），确定保存吗？`,
+        '仍然保存',
+        false
+      );
+      if (!ok) return F.odometer.focus();
+    }
+  }
+
+  if (currentType === 'fuel' && rec.price > 0) {
+    localStorage.setItem(LAST_PRICE_KEY, String(rec.price));
+  }
+
   await db.put(rec);
   const wasEdit = !!editing;
   if (wasEdit) {
@@ -342,7 +415,12 @@ async function saveRecord() {
 
 $('#saveBtn').addEventListener('click', saveRecord);
 
-$('#backBtn').addEventListener('click', backToList);
+$('#backBtn').addEventListener('click', async () => {
+  if (editing && serializeForm() !== editSnapshot) {
+    if (!(await confirmSheet('修改还没保存，确定放弃吗？', '放弃修改', true))) return;
+  }
+  backToList();
+});
 $('#deleteBtn').addEventListener('click', async () => {
   if (!editing || !(await confirmSheet('确定删除这条记录？', '删除记录', true))) return;
   await db.remove(editing.id);
@@ -532,13 +610,14 @@ function renderStats() {
 // ---------- 设置与备份 ----------
 function renderCarBadge(name) {
   const b = $('#carBadge');
-  if (name) {
-    b.textContent = name;
-    b.hidden = false;
-  } else {
-    b.hidden = true;
-  }
+  $('#carBadgeText').textContent = name || '设车名';
+  b.classList.toggle('is-empty', !name);
 }
+
+$('#carBadge').addEventListener('click', () => {
+  show('settings');
+  requestAnimationFrame(() => $('#carName').focus());
+});
 
 function renderMetaStrip() {
   const maxOdo = records.reduce((m, r) => (r.odometer > m ? r.odometer : m), 0);
@@ -636,6 +715,7 @@ async function refresh() {
   if (activeView === 'stats') { renderStats(); dirty.stats = false; }
   if (activeView === 'settings') renderMetaStrip();
   updateOdoHint();
+  prefillFuelPrice();
   renderBackupInfo();
 }
 
