@@ -16,6 +16,7 @@ const savedType = () => { const t = localStorage.getItem(LAST_TYPE_KEY); return 
 let currentType = savedType();
 let activeView = 'add';
 let filterType = '';
+let searchQuery = '';
 let selectedYear = null;
 let selectedMonth = -1;
 let lastSummary = null;
@@ -35,12 +36,12 @@ const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getT
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 
 let toastTimer;
-function toast(msg) {
+function toast(msg, ms = 2200) {
   const t = $('#toast');
   t.textContent = msg;
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
 }
 
 // ---------- 页头滚动高亮 ----------
@@ -71,7 +72,10 @@ function show(view, scrollY = 0) {
   $('#deleteBtn').hidden = !isEdit;
   $('#carBadge').hidden = isEdit || view === 'settings';
   $('#title').textContent = isEdit ? '编辑记录' : TITLES[view];
-  if (view === 'list' && dirty.list) { renderList(); dirty.list = false; }
+  if (view === 'list') {
+    if (dirty.list) { renderList(); dirty.list = false; }
+    requestAnimationFrame(syncFilterFade);
+  }
   if (view === 'stats' && dirty.stats) { renderStats(); dirty.stats = false; }
   if (view === 'settings') renderMetaStrip();
   window.scrollTo(0, scrollY);
@@ -101,14 +105,19 @@ function confirmSheet(message, okLabel = '确定', destructive = true) {
     sheetResolve = null;
   }
   clearTimeout(sheetCloseTimer);
+  const prevFocus = document.activeElement;
   const backdrop = $('#sheetBackdrop');
   const okBtn = $('#sheetOk');
   const cancelBtn = $('#sheetCancel');
   $('#sheetMsg').textContent = message;
   okBtn.textContent = okLabel;
   okBtn.classList.toggle('danger', destructive);
+  document.body.classList.add('sheet-open');
   backdrop.hidden = false;
-  requestAnimationFrame(() => backdrop.classList.add('open'));
+  requestAnimationFrame(() => {
+    backdrop.classList.add('open');
+    (destructive ? cancelBtn : okBtn).focus();
+  });
 
   return new Promise(resolve => {
     sheetResolve = resolve;
@@ -117,11 +126,15 @@ function confirmSheet(message, okLabel = '确定', destructive = true) {
       const done = sheetResolve;
       sheetResolve = null;
       backdrop.classList.remove('open');
+      document.body.classList.remove('sheet-open');
       okBtn.removeEventListener('click', onOk);
       cancelBtn.removeEventListener('click', onCancel);
       backdrop.removeEventListener('click', onBackdrop);
       document.removeEventListener('keydown', onKey);
       sheetCloseTimer = setTimeout(() => { backdrop.hidden = true; }, 320);
+      if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+        prevFocus.focus();
+      }
       done(result);
     };
     const onOk = () => close(true);
@@ -430,38 +443,97 @@ $('#deleteBtn').addEventListener('click', async () => {
 });
 
 // ---------- 明细 ----------
-function renderFilterBar() {
-  const pills = [{ id: '', label: '全部' }, ...TYPES.map(t => ({ id: t.id, label: t.label }))];
-  $('#filterBar').innerHTML = pills.map(p =>
-    `<button type="button" class="pill${filterType === p.id ? ' active' : ''}" data-filter="${p.id}" role="tab" aria-selected="${filterType === p.id}">${p.label}</button>`
-  ).join('');
+function fmtDay(d) {
+  const t = today();
+  if (d === t) return '今天';
+  const y = new Date();
+  y.setMinutes(y.getMinutes() - y.getTimezoneOffset());
+  y.setDate(y.getDate() - 1);
+  if (d === y.toISOString().slice(0, 10)) return '昨天';
+  return d.slice(5);
 }
-renderFilterBar();
 
-$('#filterBar').addEventListener('click', e => {
-  const b = e.target.closest('button[data-filter]');
-  if (!b) return;
-  filterType = b.dataset.filter;
+function syncFilterFade() {
+  const bar = $('#filterBar');
+  const wrap = $('#filterWrap');
+  if (!bar || !wrap) return;
+  const atEnd = bar.scrollWidth <= bar.clientWidth + 2 || bar.scrollLeft + bar.clientWidth >= bar.scrollWidth - 4;
+  wrap.classList.toggle('at-end', atEnd);
+}
+
+function syncFilterPills() {
   $('#filterBar').querySelectorAll('.pill').forEach(p => {
     const active = p.dataset.filter === filterType;
     p.classList.toggle('active', active);
     p.setAttribute('aria-selected', active);
   });
+}
+
+function renderFilterBar() {
+  const pills = [{ id: '', label: '全部' }, ...TYPES.map(t => ({ id: t.id, label: t.label }))];
+  $('#filterBar').innerHTML = pills.map(p =>
+    `<button type="button" class="pill${filterType === p.id ? ' active' : ''}" data-filter="${p.id}" role="tab" aria-selected="${filterType === p.id}">${p.label}</button>`
+  ).join('');
+  syncFilterFade();
+}
+renderFilterBar();
+
+$('#filterBar').addEventListener('scroll', syncFilterFade, { passive: true });
+window.addEventListener('resize', () => { if (activeView === 'list') syncFilterFade(); });
+
+$('#searchInput').addEventListener('input', e => {
+  searchQuery = e.target.value;
+  $('#searchClear').hidden = !searchQuery;
+  renderList();
+});
+
+$('#searchClear').addEventListener('click', () => {
+  $('#searchInput').value = '';
+  searchQuery = '';
+  $('#searchClear').hidden = true;
+  renderList();
+  $('#searchInput').focus();
+});
+
+$('#filterBar').addEventListener('click', e => {
+  const b = e.target.closest('button[data-filter]');
+  if (!b) return;
+  filterType = b.dataset.filter;
+  syncFilterPills();
   b.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
   renderList();
 });
 
 $('#list').addEventListener('click', e => {
   if (e.target.closest('[data-go="add"]')) return show('add');
+  if (e.target.closest('[data-action="reset-filter"]')) {
+    filterType = '';
+    searchQuery = '';
+    $('#searchInput').value = '';
+    $('#searchClear').hidden = true;
+    syncFilterPills();
+    renderList();
+    return;
+  }
   const b = e.target.closest('.item');
   if (b) startEdit(b.dataset.id);
 });
 
 function renderList() {
-  const list = filterType ? records.filter(r => r.type === filterType) : records;
+  const q = searchQuery.trim().toLowerCase();
+  const list = records.filter(r => {
+    if (filterType && r.type !== filterType) return false;
+    if (!q) return true;
+    const t = typeOf(r.type);
+    return (r.note && r.note.toLowerCase().includes(q))
+      || t.label.toLowerCase().includes(q)
+      || r.date.includes(q)
+      || r.amount.toFixed(2).includes(q)
+      || String(r.amount).includes(q);
+  });
   if (!list.length) {
     $('#list').innerHTML = records.length
-      ? '<div class="empty">暂无该分类记录</div>'
+      ? '<div class="empty">没有匹配的记录<br><button type="button" class="btn empty-btn" data-action="reset-filter">清除筛选条件</button></div>'
       : '<div class="empty">还没有记录<br><button type="button" class="btn primary empty-btn" data-go="add">去记一笔</button></div>';
     return;
   }
@@ -479,18 +551,18 @@ function renderList() {
     for (const r of rs) {
       const t = typeOf(r.type);
       const seg = fuel.byId.get(r.id);
-      const sub = [r.date.slice(5)];
+      const sub = [fmtDay(r.date)];
       if (r.type === 'fuel') {
-        sub.push(`${r.liters}L${r.full ? ' 满' : ''}`);
+        if (r.price > 0) sub.push(`¥${Number(r.price).toFixed(2)}/L`);
+        if (r.liters > 0) sub.push(`${r.liters}L${r.full ? ' 满' : ''}`);
         if (seg) sub.push(`${seg.l100.toFixed(2)} L/100km`);
       } else {
-        if (r.note) sub.unshift(t.label);
-        if (r.odometer) sub.push(`${r.odometer}km`);
+        if (r.odometer) sub.push(`${r.odometer.toLocaleString('zh-CN')}km`);
       }
       html += `<button type="button" class="item" data-id="${esc(r.id)}">
         <span class="ico${isIncome(r) ? ' is-in' : ''}">${iconSVG(t)}</span>
         <div class="mid">
-          <div class="item-title">${esc(r.note || t.label)}</div>
+          <div class="item-title">${esc(t.label)}${r.note ? `<span class="item-note"> · ${esc(r.note)}</span>` : ''}</div>
           <div class="item-sub">${esc(sub.join(' · '))}</div>
         </div>
         <span class="amt${isIncome(r) ? ' in' : ''}">${isIncome(r) ? '+' : ''}${money(r.amount)}</span>
@@ -631,7 +703,7 @@ $('#carName').addEventListener('change', async e => {
   const v = e.target.value.trim();
   await db.setMeta('carName', v);
   renderCarBadge(v);
-  toast('已保存车辆名称');
+  toast(v ? '已保存车辆名称' : '已清除车辆名称');
 });
 
 async function renderBackupInfo() {
@@ -665,7 +737,8 @@ $('#exportJson').addEventListener('click', async () => {
 
 $('#exportCsv').addEventListener('click', async () => {
   if (!records.length) return toast('暂无数据');
-  await saveFile(`车账本_${stamp()}.csv`, toCSV(records, fuel.byId), 'text/csv');
+  const ok = await saveFile(`车账本_${stamp()}.csv`, toCSV(records, fuel.byId), 'text/csv');
+  if (ok) toast('表格已导出');
 });
 
 $('#importJson').addEventListener('click', () => $('#importFile').click());
@@ -685,7 +758,10 @@ $('#importFile').addEventListener('change', async e => {
     await refresh();
     toast(`已恢复 ${recs.length} 条记录`);
   } catch (err) {
-    toast('导入失败：' + err.message);
+    const reason = err instanceof SyntaxError
+      ? '文件不是有效的 JSON 备份，请选择从车账本导出的 .json 文件'
+      : `${err.message}，请选择从车账本导出的 .json 文件`;
+    toast('恢复失败：' + reason, 3400);
   }
 });
 
