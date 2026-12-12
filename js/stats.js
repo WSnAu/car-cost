@@ -1,19 +1,60 @@
 import { isIncome } from './types.js';
 
 export function summarize(records, year) {
-  const months = Array.from({ length: 12 }, () => ({ expense: 0, income: 0 }));
+  const months = Array.from({ length: 12 }, () => ({
+    expense: 0,
+    income: 0,
+    expenseCount: 0,
+    byType: {},
+    countByType: {},
+  }));
   const byType = {};
-  let expense = 0, income = 0;
+  const countByType = {};
+  let expense = 0, income = 0, expenseCount = 0;
   for (const r of records) {
     if (!r.date.startsWith(year)) continue;
     const m = months[Number(r.date.slice(5, 7)) - 1];
-    if (isIncome(r)) { income += r.amount; m.income += r.amount; }
-    else {
-      expense += r.amount; m.expense += r.amount;
+    if (isIncome(r)) {
+      income += r.amount;
+      m.income += r.amount;
+    } else {
+      expense += r.amount;
+      expenseCount += 1;
       byType[r.type] = (byType[r.type] || 0) + r.amount;
+      countByType[r.type] = (countByType[r.type] || 0) + 1;
+      m.expense += r.amount;
+      m.expenseCount += 1;
+      m.byType[r.type] = (m.byType[r.type] || 0) + r.amount;
+      m.countByType[r.type] = (m.countByType[r.type] || 0) + 1;
     }
   }
-  return { expense, income, months, byType };
+  const activeMonths = months.filter(m => m.expense > 0).length;
+  return { expense, income, expenseCount, activeMonths, months, byType, countByType };
+}
+
+// 计算某年累计行驶里程（可衔接上年最后一条里程；遇到里程回退时断开分段）
+export function computeYearDistance(records, year) {
+  const ordered = records
+    .filter(r => r.odometer > 0)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+  const inYear = ordered.filter(r => r.date.startsWith(year));
+  if (!inYear.length) return 0;
+
+  let prevYearLast = null;
+  for (const r of ordered) {
+    if (r.date.slice(0, 4) < year) prevYearLast = r;
+    else break;
+  }
+  const seq = (prevYearLast && prevYearLast.odometer <= inYear[0].odometer)
+    ? [prevYearLast, ...inYear]
+    : inYear;
+
+  let distance = 0;
+  for (let i = 1; i < seq.length; i++) {
+    const diff = seq[i].odometer - seq[i - 1].odometer;
+    if (diff > 0) distance += diff;
+  }
+  return distance;
 }
 
 // 12 个月支出柱状图（可点击切换高亮月份）

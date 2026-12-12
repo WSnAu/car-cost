@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { TYPES, typeOf, isIncome, iconSVG } from './types.js';
 import { computeFuel, computeOverall, averageFuel } from './fuel.js';
-import { summarize, monthChartSVG } from './stats.js';
+import { summarize, computeYearDistance, monthChartSVG } from './stats.js';
 import { saveFile, toJSON, parseJSON, toCSV } from './backup.js';
 
 const $ = sel => document.querySelector(sel);
@@ -604,25 +604,77 @@ $('#monthChart').addEventListener('click', e => {
   if (!hit || !lastSummary) return;
   const m = Number(hit.dataset.month);
   selectedMonth = selectedMonth === m ? -1 : m;
-  renderMonthChart();
+  renderMonthAndCats();
 });
 
-function renderMonthChart() {
+$('#chartReadout').addEventListener('click', e => {
+  if (!e.target.closest('#clearMonthBtn')) return;
+  selectedMonth = -1;
+  renderMonthAndCats();
+});
+
+$('#catList').addEventListener('click', e => {
+  const btn = e.target.closest('.cat-btn');
+  if (!btn) return;
+  filterType = btn.dataset.cat;
+  searchQuery = selectedMonth >= 0
+    ? `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`
+    : selectedYear;
+  $('#searchInput').value = searchQuery;
+  $('#searchClear').hidden = !searchQuery;
+  syncFilterPills();
+  renderList();
+  dirty.list = false;
+  show('list');
+  requestAnimationFrame(() => {
+    const activePill = $('#filterBar .pill.active');
+    if (activePill) {
+      activePill.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
+    }
+    syncFilterFade();
+  });
+});
+
+function renderCatRows(byType, countByType, total, emptyText) {
+  const cats = Object.entries(byType).sort((a, b) => b[1] - a[1]);
+  if (!cats.length || !(total > 0)) {
+    $('#catList').innerHTML = `<div class="empty compact">${emptyText}</div>`;
+    return;
+  }
+  $('#catList').innerHTML = cats.map(([id, v]) => {
+    const t = typeOf(id);
+    const cnt = countByType[id] || 0;
+    const pct = v / total * 100;
+    return `<button type="button" class="cat cat-btn" data-cat="${id}">
+      <div class="top">
+        <span class="cat-name">${t.label}<small class="cat-cnt">${cnt} 笔</small></span>
+        <span class="cat-val"><b>${money(v)}</b><em>${pct.toFixed(1)}%</em><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
+      </div>
+      <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div>
+    </button>`;
+  }).join('');
+}
+
+function renderMonthAndCats() {
   if (!lastSummary || !lastSummary.expense) {
     $('#chartReadout').textContent = '';
     $('#monthChart').innerHTML = '<div class="empty compact">本年暂无支出</div>';
+    $('#catHeading').textContent = '分类支出';
+    $('#catList').innerHTML = '<div class="empty compact">本年暂无支出</div>';
     return;
   }
   const months = lastSummary.months;
-  let active = selectedMonth;
-  if (active < 0) {
-    // 默认高亮支出最高的月份
-    let maxV = 0;
-    months.forEach((m, i) => { if (m.expense > maxV) { maxV = m.expense; active = i; } });
+  if (selectedMonth >= 0) {
+    const mData = months[selectedMonth];
+    $('#chartReadout').innerHTML = `<strong>${selectedMonth + 1}月</strong> ${money(mData.expense)}<button type="button" class="chart-reset" id="clearMonthBtn">看全年</button>`;
+    $('#catHeading').textContent = `${selectedMonth + 1}月分类支出`;
+    renderCatRows(mData.byType, mData.countByType, mData.expense, `${selectedMonth + 1}月暂无支出`);
+  } else {
+    $('#chartReadout').innerHTML = '<span class="chart-hint">点柱子看单月</span>';
+    $('#catHeading').textContent = '分类支出';
+    renderCatRows(lastSummary.byType, lastSummary.countByType, lastSummary.expense, '本年暂无支出');
   }
-  const mData = months[active];
-  $('#chartReadout').innerHTML = `<strong>${active + 1}月</strong> ${money(mData.expense)}`;
-  $('#monthChart').innerHTML = monthChartSVG(months, active);
+  $('#monthChart').innerHTML = monthChartSVG(months, selectedMonth);
 }
 
 function renderStats() {
@@ -639,42 +691,46 @@ function renderStats() {
   const segs = fuel.segments.filter(x => x.date.startsWith(year));
   const avg = averageFuel(segs);
   const est = computeOverall(records.filter(r => r.date.startsWith(year)));
+  const dist = computeYearDistance(records, year);
   const net = s.expense - s.income;
+
+  const mainSub = [
+    s.activeMonths > 0 ? `月均 ${money(s.expense / s.activeMonths)}（${s.activeMonths} 个月）` : '本年暂无支出记录',
+    ...(s.income > 0 ? [`<span class="inc">顺风车 +${money(s.income)}</span>`, `净支出 ${money(net)}`] : []),
+  ];
+
+  const fuelCard = avg
+    ? { val: `${avg.l100.toFixed(2)}<small> L/100km</small>`, sub: `油费 ¥${avg.costPerKm.toFixed(2)}/km · ${segs.length} 段实测` }
+    : est
+      ? { val: `${est.l100.toFixed(2)}<small> L/100km</small>`, sub: `估算 · 油费 ¥${est.costPerKm.toFixed(2)}/km` }
+      : { val: '—', sub: '记两次加油后计算' };
+
+  const distCard = dist > 0
+    ? { val: `${dist.toLocaleString('zh-CN')}<small> km</small>`, sub: s.expense > 0 ? `综合 ¥${(s.expense / dist).toFixed(2)}/km` : `共 ${s.expenseCount} 笔` }
+    : { val: '—', sub: '记两次里程后计算' };
 
   $('#statsSummary').innerHTML = `
     <div class="kpi-cell kpi-main">
       <div class="kpi-lbl">${year} 年支出</div>
       <div class="kpi-val">${money(s.expense)}</div>
-      ${s.income > 0 ? `<div class="kpi-sub"><span class="inc">顺风车 +${money(s.income)}</span> · 净支出 ${money(net)}</div>` : ''}
+      <div class="kpi-sub">${mainSub.join(' · ')}</div>
     </div>
     <div class="kpi-cell">
-      <div class="kpi-lbl">平均油耗</div>
-      <div class="kpi-val">${avg ? `${avg.l100.toFixed(2)}<small> L/100km</small>` : '—'}</div>
-      <div class="kpi-sub">${avg ? `¥${avg.costPerKm.toFixed(2)}/km · ${segs.length} 段` : '需两次加满'}</div>
+      <div class="kpi-lbl">百公里油耗</div>
+      <div class="kpi-val">${fuelCard.val}</div>
+      <div class="kpi-sub">${fuelCard.sub}</div>
     </div>
     <div class="kpi-cell">
-      <div class="kpi-lbl">估算油耗</div>
-      <div class="kpi-val">${est ? `${est.l100.toFixed(2)}<small> L/100km</small>` : '—'}</div>
-      <div class="kpi-sub">${est ? `${est.distance.toLocaleString('zh-CN')} km · ${est.count} 次` : '需两次加油'}</div>
+      <div class="kpi-lbl">本年里程</div>
+      <div class="kpi-val">${distCard.val}</div>
+      <div class="kpi-sub">${distCard.sub}</div>
     </div>`;
 
-  renderMonthChart();
-
-  const cats = Object.entries(s.byType).sort((a, b) => b[1] - a[1]);
-  $('#catList').innerHTML = cats.length ? cats.map(([id, v]) => {
-    const t = typeOf(id), pct = v / s.expense * 100;
-    return `<div class="cat">
-      <div class="top">
-        <span class="cat-name">${t.label}</span>
-        <span class="cat-val"><b>${money(v)}</b><em>${pct.toFixed(1)}%</em></span>
-      </div>
-      <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div>
-    </div>`;
-  }).join('') : '<div class="empty compact">本年暂无支出</div>';
+  renderMonthAndCats();
 
   $('#fuelList').innerHTML = segs.length
-    ? `<table><thead><tr><th>日期</th><th>里程</th><th>L/100km</th><th>¥/km</th></tr></thead><tbody>${
-        segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance}km</td><td class="strong">${x.l100.toFixed(2)}</td><td>¥${x.costPerKm.toFixed(2)}</td></tr>`).join('')
+    ? `<table><thead><tr><th>结算日期</th><th>行驶里程</th><th>百公里油耗</th><th>每公里油费</th></tr></thead><tbody>${
+        segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance.toLocaleString('zh-CN')} km</td><td class="strong">${x.l100.toFixed(2)} L</td><td>¥${x.costPerKm.toFixed(2)}</td></tr>`).join('')
       }</tbody></table>`
     : '<p class="hint inner-hint">暂无完整加满区间</p>';
 }

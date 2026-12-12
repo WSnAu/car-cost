@@ -1,5 +1,5 @@
 // 离线缓存：缓存优先，冷启动秒开；发布新版本时修改 CACHE 版本号即可后台更新。
-const CACHE = 'car-cost-v10';
+const CACHE = 'car-cost-v11';
 const ASSETS = [
   './', './index.html', './manifest.json', './css/style.css',
   './js/app.js', './js/db.js', './js/types.js', './js/fuel.js', './js/stats.js', './js/backup.js',
