@@ -5,11 +5,18 @@
 export function computeFuel(records) {
   const fuels = records
     .filter(r => r.type === 'fuel' && r.odometer > 0 && r.liters > 0)
-    .sort((a, b) => a.odometer - b.odometer || a.date.localeCompare(b.date));
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
 
   const segments = [];
   let base = null, liters = 0, cost = 0;
   for (const r of fuels) {
+    if (base && r.odometer <= base.odometer) {
+      // 换车或里程表归零时断链，避免跨表计算
+      base = r.full ? r : null;
+      liters = 0;
+      cost = 0;
+      continue;
+    }
     if (base) { liters += r.liters; cost += r.amount; }
     if (r.full) {
       if (base && r.odometer > base.odometer) {

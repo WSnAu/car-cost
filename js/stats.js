@@ -14,6 +14,7 @@ export function summarize(records, year) {
   for (const r of records) {
     if (!r.date.startsWith(year)) continue;
     const m = months[Number(r.date.slice(5, 7)) - 1];
+    if (!m) continue;
     if (isIncome(r)) {
       income += r.amount;
       m.income += r.amount;
@@ -57,17 +58,19 @@ export function computeYearDistance(records, year) {
   return distance;
 }
 
-// 12 个月支出柱状图（可点击切换高亮月份）
+// 12 个月支出柱状图（可点击和键盘切换高亮月份）
 export function monthChartSVG(months, activeIdx = -1) {
-  const W = 340, H = 172, left = 36, right = 6, bottom = 22, top = 14;
   const max = Math.max(...months.map(m => m.expense), 0);
   const nice = niceMax(max);
+  const maxLabelLen = Math.max(short(nice).length, short(nice / 2).length);
+  const left = maxLabelLen >= 4 ? 46 : 38;
+  const W = 340, H = 172, right = 6, bottom = 22, top = 14;
   const plotW = W - left - right;
   const plotH = H - bottom - top;
   const step = plotW / 12;
   const bw = step * 0.54;
 
-  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="每月支出柱状图">`;
+  let s = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="group" aria-label="每月支出柱状图">`;
   for (let i = 0; i <= 2; i++) {
     const v = nice * i / 2;
     const y = top + plotH - plotH * i / 2;
@@ -84,16 +87,32 @@ export function monthChartSVG(months, activeIdx = -1) {
     const cls = isActive ? 'bar active' : (activeIdx >= 0 ? 'bar muted' : 'bar');
     if (h > 0) {
       const bh = Math.max(h, 3);
-      s += `<rect class="${cls}" x="${x.toFixed(1)}" y="${(top + plotH - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3.5"/>`;
+      s += `<rect class="${cls}" data-month="${i}" x="${x.toFixed(1)}" y="${(top + plotH - bh).toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="3.5"/>`;
     } else {
-      s += `<rect class="bar empty-bar" x="${x.toFixed(1)}" y="${(top + plotH - 2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" rx="1"/>`;
+      s += `<rect class="bar empty-bar" data-month="${i}" x="${x.toFixed(1)}" y="${(top + plotH - 2).toFixed(1)}" width="${bw.toFixed(1)}" height="2" rx="1"/>`;
     }
-    s += `<text class="month-lbl${isActive ? ' active' : ''}" x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle">${i + 1}</text>`;
-    // 可点击热区
-    s += `<rect class="bar-hit" data-month="${i}" x="${(left + i * step).toFixed(1)}" y="${top}" width="${step.toFixed(1)}" height="${plotH + bottom}" fill="transparent"/>`;
+    s += `<text class="month-lbl${isActive ? ' active' : ''}" data-month="${i}" x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle">${i + 1}</text>`;
+    const amtText = (Math.round(m.expense * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    s += `<rect class="bar-hit" data-month="${i}" tabindex="0" role="button" aria-pressed="${isActive}" aria-label="${i + 1}月支出 ¥${amtText}" x="${(left + i * step).toFixed(1)}" y="${top}" width="${step.toFixed(1)}" height="${plotH + bottom}" fill="transparent"/>`;
   });
 
   return s + '</svg>';
+}
+
+export function updateMonthChartSelection(svgEl, activeIdx) {
+  if (!svgEl) return;
+  svgEl.querySelectorAll('.bar').forEach(el => {
+    if (el.classList.contains('empty-bar')) return;
+    const isActive = Number(el.dataset.month) === activeIdx;
+    el.classList.toggle('active', isActive);
+    el.classList.toggle('muted', activeIdx >= 0 && !isActive);
+  });
+  svgEl.querySelectorAll('.month-lbl').forEach(el => {
+    el.classList.toggle('active', Number(el.dataset.month) === activeIdx);
+  });
+  svgEl.querySelectorAll('.bar-hit').forEach(el => {
+    el.setAttribute('aria-pressed', String(Number(el.dataset.month) === activeIdx));
+  });
 }
 
 function niceMax(v) {

@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { TYPES, typeOf, isIncome, iconSVG } from './types.js';
 import { computeFuel, computeOverall, averageFuel } from './fuel.js';
-import { summarize, computeYearDistance, monthChartSVG } from './stats.js';
+import { summarize, computeYearDistance, monthChartSVG, updateMonthChartSelection } from './stats.js';
 import { saveFile, toJSON, parseJSON, toCSV } from './backup.js';
 
 const $ = sel => document.querySelector(sel);
@@ -12,10 +12,12 @@ let records = [];
 let fuel = { segments: [], byId: new Map() };
 const LAST_TYPE_KEY = 'lastType';
 const LAST_PRICE_KEY = 'lastFuelPrice';
+const DRAFT_KEY = 'carCostDraft';
 const savedType = () => { const t = localStorage.getItem(LAST_TYPE_KEY); return TYPES.some(x => x.id === t) ? t : 'fuel'; };
 let currentType = savedType();
 let activeView = 'add';
 let filterType = '';
+let filterPeriod = '';
 let searchQuery = '';
 let selectedYear = null;
 let selectedMonth = -1;
@@ -26,22 +28,62 @@ let editSnapshot = '';
 let listScroll = 0;
 let derived = 'liters';      // 当前由程序自动计算的字段：amount / price / liters
 let fuelEdited = [];         // 最近手动修改的字段（最多 2 个）
+let pricePrefilled = false;  // 单价是否为程序预填（输入金额+油量时不锁死单价）
+let isSaving = false;
+let pendingSwRefresh = false;
 
 // ---------- 工具 ----------
 const money = v => '¥' + (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const num = v => { const n = parseFloat(String(v).trim().replace(',', '.')); return Number.isFinite(n) ? n : null; };
+const num = v => {
+  if (v === null || v === undefined) return null;
+  const s = String(v).trim().replace(/[,\s]/g, '');
+  if (!s || !/^-?\d+(\.\d+)?$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+};
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+const fmtPeriodLabel = p => (p.length === 7 ? `${p.slice(0, 4)}年${Number(p.slice(5))}月` : `${p}年`);
+
+async function safeDb(fn, errTitle = '操作失败') {
+  try {
+    return { ok: true, data: await fn() };
+  } catch (err) {
+    console.error(err);
+    const msg = err?.name === 'QuotaExceededError'
+      ? '存储空间不足，请导出备份后清理空间'
+      : '请检查浏览器存储权限或退出无痕模式';
+    toast(`${errTitle}：${msg}`, { ms: 3600 });
+    return { ok: false, error: err };
+  }
+}
 
 let toastTimer;
-function toast(msg, ms = 2200) {
+function toast(msg, opts = 2200) {
+  const { ms = 2200, actionLabel = '', onAction = null } = typeof opts === 'number' ? { ms: opts } : opts;
   const t = $('#toast');
-  t.textContent = msg;
+  t.innerHTML = '';
+  const span = document.createElement('span');
+  span.textContent = msg;
+  t.appendChild(span);
+  t.classList.toggle('has-action', Boolean(actionLabel && onAction));
+  if (actionLabel && onAction) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'toast-action';
+    btn.textContent = actionLabel;
+    btn.addEventListener('click', () => {
+      clearTimeout(toastTimer);
+      t.classList.remove('show', 'has-action');
+      onAction();
+    });
+    t.appendChild(btn);
+  }
   t.classList.add('show');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), ms);
+  toastTimer = setTimeout(() => t.classList.remove('show', 'has-action'), ms);
 }
 
 // ---------- 页头滚动高亮 ----------
@@ -56,7 +98,6 @@ window.addEventListener('scroll', () => {
 }, { passive: true });
 
 // ---------- 页面切换与底栏 ----------
-const VIEWS = ['add', 'list', 'stats', 'settings'];
 const TITLES = { add: '记一笔', list: '明细', stats: '统计', settings: '设置' };
 const tabbar = $('#tabbar');
 
@@ -67,7 +108,12 @@ function show(view, scrollY = 0) {
   const isEdit = view === 'add' && !!editing;
   document.body.classList.toggle('is-editing', isEdit);
   const navView = isEdit ? 'list' : view;
-  tabbar.querySelectorAll('button').forEach(b => b.classList.toggle('active', b.dataset.view === navView));
+  tabbar.querySelectorAll('button').forEach(b => {
+    const active = b.dataset.view === navView;
+    b.classList.toggle('active', active);
+    if (active) b.setAttribute('aria-current', 'page');
+    else b.removeAttribute('aria-current');
+  });
   $('#backBtn').hidden = !isEdit;
   $('#deleteBtn').hidden = !isEdit;
   $('#carBadge').hidden = isEdit || view === 'settings';
@@ -82,13 +128,28 @@ function show(view, scrollY = 0) {
   syncTopbarScroll();
 }
 
-function backToList() {
+function backToList(fromPop = false, savedId = null) {
+  if (!fromPop && history.state && history.state.editId) {
+    history.back();
+    return;
+  }
   resetForm();
-  show('list', listScroll);
+  show('list', savedId ? 0 : listScroll);
+  if (savedId) {
+    requestAnimationFrame(() => {
+      const row = document.querySelector(`#list .item[data-id="${CSS.escape(savedId)}"]`);
+      if (row) {
+        row.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'center' });
+        row.classList.add('just-saved');
+        setTimeout(() => row.classList.remove('just-saved'), 900);
+      } else {
+        window.scrollTo(0, listScroll);
+      }
+    });
+  }
 }
 
 tabbar.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-  b.blur();
   if (editing) {
     if (b.dataset.view === 'list') return backToList();
     resetForm();
@@ -99,7 +160,15 @@ tabbar.querySelectorAll('button').forEach(b => b.addEventListener('click', () =>
 // ---------- iOS 底部操作菜单 ----------
 let sheetResolve = null;
 let sheetCloseTimer = 0;
-function confirmSheet(message, okLabel = '确定', destructive = true) {
+function setShellInert(flag) {
+  ['#pageHeader', 'main', '#tabbar'].forEach(sel => {
+    const el = $(sel);
+    if (el) el.inert = flag;
+  });
+}
+
+function confirmSheet(message, okLabel = '确定', destructive = true, opts = {}) {
+  const { defaultFocus = destructive ? 'cancel' : 'ok', extraLabel = '' } = opts;
   if (sheetResolve) {
     sheetResolve(false);
     sheetResolve = null;
@@ -108,15 +177,19 @@ function confirmSheet(message, okLabel = '确定', destructive = true) {
   const prevFocus = document.activeElement;
   const backdrop = $('#sheetBackdrop');
   const okBtn = $('#sheetOk');
+  const extraBtn = $('#sheetExtra');
   const cancelBtn = $('#sheetCancel');
   $('#sheetMsg').textContent = message;
   okBtn.textContent = okLabel;
   okBtn.classList.toggle('danger', destructive);
+  extraBtn.hidden = !extraLabel;
+  if (extraLabel) extraBtn.textContent = extraLabel;
+  setShellInert(true);
   document.body.classList.add('sheet-open');
   backdrop.hidden = false;
   requestAnimationFrame(() => {
     backdrop.classList.add('open');
-    (destructive ? cancelBtn : okBtn).focus();
+    (defaultFocus === 'cancel' ? cancelBtn : okBtn).focus();
   });
 
   return new Promise(resolve => {
@@ -127,7 +200,9 @@ function confirmSheet(message, okLabel = '确定', destructive = true) {
       sheetResolve = null;
       backdrop.classList.remove('open');
       document.body.classList.remove('sheet-open');
+      setShellInert(false);
       okBtn.removeEventListener('click', onOk);
+      extraBtn.removeEventListener('click', onExtra);
       cancelBtn.removeEventListener('click', onCancel);
       backdrop.removeEventListener('click', onBackdrop);
       document.removeEventListener('keydown', onKey);
@@ -138,10 +213,26 @@ function confirmSheet(message, okLabel = '确定', destructive = true) {
       done(result);
     };
     const onOk = () => close(true);
+    const onExtra = () => close('export');
     const onCancel = () => close(false);
     const onBackdrop = e => { if (e.target === backdrop) close(false); };
-    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(false); } };
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(false); return; }
+      if (e.key === 'Tab') {
+        const focusables = [okBtn, ...(extraLabel ? [extraBtn] : []), cancelBtn];
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
     okBtn.addEventListener('click', onOk);
+    extraBtn.addEventListener('click', onExtra);
     cancelBtn.addEventListener('click', onCancel);
     backdrop.addEventListener('click', onBackdrop);
     document.addEventListener('keydown', onKey);
@@ -198,20 +289,25 @@ $('#carName').addEventListener('keydown', e => {
 
 // ---------- 记账表单 ----------
 $('#typeGrid').innerHTML = TYPES.map(t =>
-  `<button type="button" data-type="${t.id}">${t.income ? '<span class="tile-badge">收入</span>' : ''}<span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
+  `<button type="button" class="${t.income ? 'has-badge' : ''}" data-type="${t.id}" aria-pressed="${currentType === t.id}">${t.income ? '<span class="tile-badge">收入</span>' : ''}<span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
 ).join('');
 $('#typeGrid').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (b) {
     localStorage.setItem(LAST_TYPE_KEY, b.dataset.type);
     setType(b.dataset.type);
+    saveDraftDebounced();
   }
 });
 
 function setType(type) {
   currentType = type;
   const t = typeOf(type);
-  document.querySelectorAll('#typeGrid button').forEach(b => b.classList.toggle('active', b.dataset.type === type));
+  document.querySelectorAll('#typeGrid button').forEach(b => {
+    const active = b.dataset.type === type;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
   const isFuel = type === 'fuel';
   const fuelWrap = $('#fuelFieldsWrap');
   fuelWrap.classList.toggle('collapsed', !isFuel);
@@ -238,6 +334,54 @@ function serializeForm() {
   });
 }
 
+let draftTimer = 0;
+function hasUnsavedInput() {
+  if (editing) return serializeForm() !== editSnapshot;
+  return Boolean(
+    F.amount.value.trim() ||
+    F.odometer.value.trim() ||
+    F.note.value.trim() ||
+    (currentType === 'fuel' && (F.liters.value.trim() || (!pricePrefilled && F.price.value.trim())))
+  );
+}
+function clearDraft() {
+  clearTimeout(draftTimer);
+  sessionStorage.removeItem(DRAFT_KEY);
+}
+function saveDraftDebounced() {
+  if (editing) return;
+  clearTimeout(draftTimer);
+  draftTimer = setTimeout(() => {
+    if (hasUnsavedInput()) sessionStorage.setItem(DRAFT_KEY, serializeForm());
+    else sessionStorage.removeItem(DRAFT_KEY);
+  }, 240);
+}
+function restoreDraft() {
+  const raw = sessionStorage.getItem(DRAFT_KEY);
+  if (!raw) return false;
+  try {
+    const d = JSON.parse(raw);
+    if (!d || typeof d !== 'object') return false;
+    const t = TYPES.some(x => x.id === d.type) ? d.type : savedType();
+    currentType = t;
+    F.date.value = d.date || today();
+    F.amount.value = d.amount || '';
+    F.price.value = d.price || '';
+    F.liters.value = d.liters || '';
+    F.odometer.value = d.odometer || '';
+    F.full.checked = d.full !== false;
+    F.note.value = d.note || '';
+    pricePrefilled = false;
+    fuelEdited = FUEL_KEYS.filter(k => num(F[k].value) > 0).slice(0, 2);
+    if (fuelEdited.length === 2) derived = FUEL_KEYS.find(x => !fuelEdited.includes(x));
+    setType(t);
+    return hasUnsavedInput();
+  } catch {
+    sessionStorage.removeItem(DRAFT_KEY);
+    return false;
+  }
+}
+
 function getLastFuelPrice() {
   const lastFuel = records.find(r => r.type === 'fuel' && r.price > 0);
   if (lastFuel) return lastFuel.price;
@@ -251,45 +395,73 @@ function prefillFuelPrice() {
   const lastPrice = getLastFuelPrice();
   if (!lastPrice) return;
   F.price.value = lastPrice;
+  pricePrefilled = true;
   fuelEdited = ['price'];
   derived = 'liters';
   markAuto();
 }
 
 function markAuto() {
-  form.querySelectorAll('[data-key]').forEach(el =>
-    el.classList.toggle('auto', currentType === 'fuel' && el.dataset.key === derived));
+  form.querySelectorAll('[data-key]').forEach(el => {
+    const isAuto = currentType === 'fuel' && el.dataset.key === derived;
+    el.classList.toggle('auto', isAuto);
+    const tag = el.querySelector('.auto-tag');
+    if (tag) tag.hidden = !isAuto;
+  });
 }
 
 function clearErrors() {
   form.querySelectorAll('.error').forEach(el => el.classList.remove('error'));
+  form.querySelectorAll('[aria-invalid]').forEach(el => {
+    el.removeAttribute('aria-invalid');
+    el.removeAttribute('aria-describedby');
+  });
   form.querySelectorAll('.field-msg').forEach(el => el.remove());
 }
 
 function fail(input, msg) {
   clearErrors();
   const box = input.closest('.field, .amount-frame');
+  const cell = input.closest('.pair-cell');
   box.classList.add('error');
-  box.insertAdjacentHTML('afterend', `<p class="field-msg">${esc(msg)}</p>`);
+  if (cell) cell.classList.add('error');
+  const msgId = `err-${input.name || 'field'}`;
+  box.insertAdjacentHTML('afterend', `<p class="field-msg" id="${msgId}" role="alert">${esc(msg)}</p>`);
+  input.setAttribute('aria-invalid', 'true');
+  input.setAttribute('aria-describedby', msgId);
   input.focus();
 }
 
 form.addEventListener('input', e => {
+  saveDraftDebounced();
+  const cell = e.target.closest('.pair-cell.error');
+  if (cell) cell.classList.remove('error');
   const box = e.target.closest('.error');
   if (!box) return;
   box.classList.remove('error');
+  e.target.removeAttribute('aria-invalid');
+  e.target.removeAttribute('aria-describedby');
   if (box.nextElementSibling?.classList.contains('field-msg')) box.nextElementSibling.remove();
 });
+form.addEventListener('change', saveDraftDebounced);
 
 function updateOdoHint() {
-  const last = records.filter(r => r.odometer > 0 && (!editing || r.id !== editing.id))
-    .sort((a, b) => b.odometer - a.odometer)[0];
-  F.odometer.placeholder = last
-    ? `上次 ${last.odometer.toLocaleString('zh-CN')}`
-    : (currentType === 'fuel' ? '必填' : '选填');
+  let maxOdo = 0;
+  for (const r of records) {
+    if (r.odometer > maxOdo && (!editing || r.id !== editing.id)) maxOdo = r.odometer;
+  }
+  const el = $('#odoHint');
+  if (maxOdo > 0) {
+    el.textContent = `上次 ${maxOdo.toLocaleString('zh-CN')} km`;
+    el.hidden = false;
+  } else {
+    el.textContent = '';
+    el.hidden = true;
+  }
+  F.odometer.placeholder = currentType === 'fuel' ? '必填' : '选填';
 }
 
-// 金额 = 单价 × 升数：记住最近输入的两个字段，自动算第三个
+// 金额 = 单价 × 升数：记住最近输入的两个字段，自动算第三个；预填单价不锁定优先级
 const FUEL_KEYS = ['amount', 'price', 'liters'];
 
 function recalcFuel() {
@@ -307,8 +479,14 @@ function recalcFuel() {
 
 FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   if (currentType !== 'fuel') return;
-  if (num(F[k].value) > 0) {
-    fuelEdited = [...fuelEdited.filter(x => x !== k), k].slice(-2);
+  if (k === 'price') pricePrefilled = false;
+  const val = num(F[k].value);
+  if (val > 0) {
+    const base = pricePrefilled ? fuelEdited.filter(x => x !== 'price' && x !== k) : fuelEdited.filter(x => x !== k);
+    fuelEdited = [...base, k].slice(-2);
+    if (pricePrefilled && fuelEdited.length === 1 && !fuelEdited.includes('price')) {
+      fuelEdited = ['price', k];
+    }
   } else {
     fuelEdited = fuelEdited.filter(x => x !== k);
   }
@@ -324,8 +502,10 @@ FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
 function resetForm() {
   editing = null;
   editSnapshot = '';
+  pricePrefilled = false;
   derived = 'liters';
   fuelEdited = [];
+  clearDraft();
   form.reset();
   F.date.value = today();
   F.full.checked = true;
@@ -339,6 +519,7 @@ function startEdit(id) {
   if (!r) return;
   listScroll = window.scrollY;
   editing = r;
+  pricePrefilled = false;
   derived = r.price > 0 ? 'liters' : 'price';
   fuelEdited = FUEL_KEYS.filter(k => k !== derived);
   form.reset();
@@ -353,6 +534,7 @@ function startEdit(id) {
   $('#saveBtn').textContent = '保存修改';
   setType(r.type);
   editSnapshot = serializeForm();
+  history.pushState({ editId: id }, '');
   show('add');
 }
 
@@ -362,11 +544,15 @@ form.addEventListener('submit', e => {
 });
 
 async function saveRecord() {
+  if (isSaving) return;
   const amount = num(F.amount.value);
-  const odometer = num(F.odometer.value);
+  const odoRaw = F.odometer.value.trim();
+  const odometer = num(odoRaw);
   if (!F.date.value) return fail(F.date, '选一下日期');
-  if (!(amount > 0)) return fail(F.amount, '填上金额，要大于 0');
-  if (odometer !== null && odometer < 0) return fail(F.odometer, '里程不能是负数');
+  if (!(amount > 0) || amount > 10000000) return fail(F.amount, '填上有效金额（大于 0）');
+  if (odoRaw && (odometer === null || odometer < 0 || !Number.isInteger(odometer))) {
+    return fail(F.odometer, '里程请填非负整数');
+  }
 
   const rec = {
     id: editing ? editing.id : uid(),
@@ -374,12 +560,18 @@ async function saveRecord() {
     type: currentType,
     amount: round(amount),
     odometer: odometer || null,
-    note: F.note.value.trim(),
+    note: F.note.value.trim().slice(0, 120),
     createdAt: editing ? editing.createdAt : Date.now(),
   };
   if (currentType === 'fuel') {
-    rec.price = num(F.price.value);
-    rec.liters = num(F.liters.value);
+    const priceRaw = F.price.value.trim();
+    const litersRaw = F.liters.value.trim();
+    const p = num(priceRaw);
+    const l = num(litersRaw);
+    if (priceRaw && !(p > 0)) return fail(F.price, '单价需大于 0');
+    if (litersRaw && !(l > 0)) return fail(F.liters, '油量需大于 0');
+    rec.price = p;
+    rec.liters = l;
     if (!rec.liters && rec.price > 0) rec.liters = round(amount / rec.price);
     if (!rec.price && rec.liters > 0) rec.price = round(amount / rec.liters);
     rec.full = F.full.checked;
@@ -394,17 +586,21 @@ async function saveRecord() {
     const prev = byDate.filter(r => r.date <= rec.date).pop();
     const next = byDate.find(r => r.date > rec.date);
     if (prev && rec.odometer < prev.odometer) {
+      const diff = (prev.odometer - rec.odometer).toLocaleString('zh-CN');
       const ok = await confirmSheet(
-        `填写的里程（${rec.odometer.toLocaleString('zh-CN')} km）小于 ${prev.date} 的记录（${prev.odometer.toLocaleString('zh-CN')} km），确定没少输数字吗？`,
+        `填写的里程比 ${prev.date}（${prev.odometer.toLocaleString('zh-CN')} km）少了 ${diff} km，确定没少输数字吗？`,
         '仍然保存',
-        false
+        false,
+        { defaultFocus: 'cancel' }
       );
       if (!ok) return F.odometer.focus();
     } else if (next && rec.odometer > next.odometer) {
+      const diff = (rec.odometer - next.odometer).toLocaleString('zh-CN');
       const ok = await confirmSheet(
-        `填写的里程（${rec.odometer.toLocaleString('zh-CN')} km）大于后续 ${next.date} 的记录（${next.odometer.toLocaleString('zh-CN')} km），确定保存吗？`,
+        `填写的里程比后续 ${next.date}（${next.odometer.toLocaleString('zh-CN')} km）多了 ${diff} km，确定保存吗？`,
         '仍然保存',
-        false
+        false,
+        { defaultFocus: 'cancel' }
       );
       if (!ok) return F.odometer.focus();
     }
@@ -414,42 +610,95 @@ async function saveRecord() {
     localStorage.setItem(LAST_PRICE_KEY, String(rec.price));
   }
 
-  await db.put(rec);
-  const wasEdit = !!editing;
-  if (wasEdit) {
+  isSaving = true;
+  const saveBtn = $('#saveBtn');
+  const prevBtnText = saveBtn.textContent;
+  saveBtn.disabled = true;
+  saveBtn.textContent = '保存中…';
+  try {
+    const res = await safeDb(() => db.put(rec), '保存失败');
+    if (!res.ok) return;
+    const wasEdit = !!editing;
+    const savedId = rec.id;
+    const segLabel = typeOf(rec.type).label;
+    const savedSnapshot = !wasEdit ? serializeForm() : '';
+    if (wasEdit) {
+      await refresh();
+      backToList(false, savedId);
+      toast('已保存修改');
+      return;
+    }
+    resetForm();
     await refresh();
-    backToList();
-    return toast('已保存修改');
+    const newSeg = fuel.byId.get(savedId);
+    const msg = newSeg
+      ? `已记 加油 ${money(rec.amount)} · 本箱 ${newSeg.l100.toFixed(2)} L/100km`
+      : `已记 ${segLabel} ${money(rec.amount)}`;
+    toast(msg, {
+      ms: 5000,
+      actionLabel: '撤销',
+      onAction: async () => {
+        const undoRes = await safeDb(() => db.remove(savedId), '撤销失败');
+        if (!undoRes.ok) return;
+        await refresh();
+        if (savedSnapshot) {
+          sessionStorage.setItem(DRAFT_KEY, savedSnapshot);
+          restoreDraft();
+        }
+        toast('已撤销记录');
+      },
+    });
+  } finally {
+    isSaving = false;
+    saveBtn.disabled = false;
+    saveBtn.textContent = editing ? '保存修改' : prevBtnText;
   }
-  resetForm();
-  await refresh();
-  toast('已记录');
 }
 
 $('#saveBtn').addEventListener('click', saveRecord);
 
-$('#backBtn').addEventListener('click', async () => {
+async function requestLeaveEdit(fromPop = false) {
   if (editing && serializeForm() !== editSnapshot) {
-    if (!(await confirmSheet('修改还没保存，确定放弃吗？', '放弃修改', true))) return;
+    const ok = await confirmSheet('修改还没保存，确定放弃吗？', '放弃修改', true);
+    if (!ok) {
+      if (fromPop) history.pushState({ editId: editing.id }, '');
+      return;
+    }
   }
-  backToList();
+  backToList(fromPop);
+}
+
+$('#backBtn').addEventListener('click', () => requestLeaveEdit(false));
+window.addEventListener('popstate', () => {
+  if (editing) requestLeaveEdit(true);
 });
+
 $('#deleteBtn').addEventListener('click', async () => {
-  if (!editing || !(await confirmSheet('确定删除这条记录？', '删除记录', true))) return;
-  await db.remove(editing.id);
+  if (!editing) return;
+  const target = { ...editing };
+  const t = typeOf(target.type);
+  const msg = `确定删除 ${target.date} ${t.label} ${money(target.amount)}？`;
+  if (!(await confirmSheet(msg, '删除记录', true))) return;
+  const res = await safeDb(() => db.remove(target.id), '删除失败');
+  if (!res.ok) return;
   await refresh();
   backToList();
-  toast('已删除');
+  toast(`已删除 ${t.label} ${money(target.amount)}`, {
+    ms: 5000,
+    actionLabel: '撤销',
+    onAction: async () => {
+      const undoRes = await safeDb(() => db.put(target), '恢复失败');
+      if (!undoRes.ok) return;
+      await refresh();
+      toast('已恢复记录');
+    },
+  });
 });
 
 // ---------- 明细 ----------
-function fmtDay(d) {
-  const t = today();
-  if (d === t) return '今天';
-  const y = new Date();
-  y.setMinutes(y.getMinutes() - y.getTimezoneOffset());
-  y.setDate(y.getDate() - 1);
-  if (d === y.toISOString().slice(0, 10)) return '昨天';
+function fmtDay(d, todayStr, yesterdayStr) {
+  if (d === todayStr) return '今天';
+  if (d === yesterdayStr) return '昨天';
   return d.slice(5);
 }
 
@@ -465,14 +714,32 @@ function syncFilterPills() {
   $('#filterBar').querySelectorAll('.pill').forEach(p => {
     const active = p.dataset.filter === filterType;
     p.classList.toggle('active', active);
-    p.setAttribute('aria-selected', active);
+    p.setAttribute('aria-pressed', String(active));
   });
 }
+
+function renderPeriodBar() {
+  const bar = $('#periodBar');
+  if (!filterPeriod) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  bar.hidden = false;
+  bar.innerHTML = `<button type="button" class="period-chip" id="clearPeriodBtn" aria-label="清除时间筛选 ${esc(fmtPeriodLabel(filterPeriod))}"><span>${esc(fmtPeriodLabel(filterPeriod))}</span><span aria-hidden="true">×</span></button>`;
+}
+
+$('#periodBar').addEventListener('click', e => {
+  if (!e.target.closest('#clearPeriodBtn')) return;
+  filterPeriod = '';
+  renderPeriodBar();
+  renderList();
+});
 
 function renderFilterBar() {
   const pills = [{ id: '', label: '全部' }, ...TYPES.map(t => ({ id: t.id, label: t.label }))];
   $('#filterBar').innerHTML = pills.map(p =>
-    `<button type="button" class="pill${filterType === p.id ? ' active' : ''}" data-filter="${p.id}" role="tab" aria-selected="${filterType === p.id}">${p.label}</button>`
+    `<button type="button" class="pill${filterType === p.id ? ' active' : ''}" data-filter="${p.id}" aria-pressed="${filterType === p.id}">${p.label}</button>`
   ).join('');
   syncFilterFade();
 }
@@ -481,13 +748,16 @@ renderFilterBar();
 $('#filterBar').addEventListener('scroll', syncFilterFade, { passive: true });
 window.addEventListener('resize', () => { if (activeView === 'list') syncFilterFade(); });
 
+let searchTimer = 0;
 $('#searchInput').addEventListener('input', e => {
   searchQuery = e.target.value;
   $('#searchClear').hidden = !searchQuery;
-  renderList();
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(renderList, 120);
 });
 
 $('#searchClear').addEventListener('click', () => {
+  clearTimeout(searchTimer);
   $('#searchInput').value = '';
   searchQuery = '';
   $('#searchClear').hidden = true;
@@ -506,11 +776,14 @@ $('#filterBar').addEventListener('click', e => {
 
 $('#list').addEventListener('click', e => {
   if (e.target.closest('[data-go="add"]')) return show('add');
+  if (e.target.closest('[data-action="retry-init"]')) return initApp();
   if (e.target.closest('[data-action="reset-filter"]')) {
     filterType = '';
+    filterPeriod = '';
     searchQuery = '';
     $('#searchInput').value = '';
     $('#searchClear').hidden = true;
+    renderPeriodBar();
     syncFilterPills();
     renderList();
     return;
@@ -523,6 +796,7 @@ function renderList() {
   const q = searchQuery.trim().toLowerCase();
   const list = records.filter(r => {
     if (filterType && r.type !== filterType) return false;
+    if (filterPeriod && !r.date.startsWith(filterPeriod)) return false;
     if (!q) return true;
     const t = typeOf(r.type);
     return (r.note && r.note.toLowerCase().includes(q))
@@ -537,6 +811,12 @@ function renderList() {
       : '<div class="empty">还没有记录<br><button type="button" class="btn primary empty-btn" data-go="add">去记一笔</button></div>';
     return;
   }
+  const todayStr = today();
+  const yd = new Date();
+  yd.setMinutes(yd.getMinutes() - yd.getTimezoneOffset());
+  yd.setDate(yd.getDate() - 1);
+  const yesterdayStr = yd.toISOString().slice(0, 10);
+
   const groups = new Map();
   for (const r of list) {
     const k = r.date.slice(0, 7);
@@ -551,19 +831,19 @@ function renderList() {
     for (const r of rs) {
       const t = typeOf(r.type);
       const seg = fuel.byId.get(r.id);
-      const sub = [fmtDay(r.date)];
+      const sub = [fmtDay(r.date, todayStr, yesterdayStr)];
       if (r.type === 'fuel') {
         if (r.price > 0) sub.push(`¥${Number(r.price).toFixed(2)}/L`);
         if (r.liters > 0) sub.push(`${r.liters}L${r.full ? ' 满' : ''}`);
-        if (seg) sub.push(`${seg.l100.toFixed(2)} L/100km`);
-      } else {
-        if (r.odometer) sub.push(`${r.odometer.toLocaleString('zh-CN')}km`);
+      } else if (r.odometer) {
+        sub.push(`${r.odometer.toLocaleString('zh-CN')}km`);
       }
+      const fuelTag = seg ? `<span class="fuel-tag">${seg.l100.toFixed(2)} L/100km</span>` : '';
       html += `<button type="button" class="item" data-id="${esc(r.id)}">
         <span class="ico${isIncome(r) ? ' is-in' : ''}">${iconSVG(t)}</span>
         <div class="mid">
           <div class="item-title">${esc(t.label)}${r.note ? `<span class="item-note"> · ${esc(r.note)}</span>` : ''}</div>
-          <div class="item-sub">${esc(sub.join(' · '))}</div>
+          <div class="item-sub"><span class="item-sub-text">${esc(sub.join(' · '))}</span>${fuelTag}</div>
         </div>
         <span class="amt${isIncome(r) ? ' in' : ''}">${isIncome(r) ? '+' : ''}${money(r.amount)}</span>
         <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
@@ -599,29 +879,50 @@ $('#yearNext').addEventListener('click', () => {
   }
 });
 
-$('#monthChart').addEventListener('click', e => {
-  const hit = e.target.closest('.bar-hit');
+function toggleMonthBar(hit) {
   if (!hit || !lastSummary) return;
   const m = Number(hit.dataset.month);
   selectedMonth = selectedMonth === m ? -1 : m;
-  renderMonthAndCats();
+  renderMonthAndCats(true);
+}
+
+$('#monthChart').addEventListener('click', e => {
+  toggleMonthBar(e.target.closest('.bar-hit'));
+});
+
+$('#monthChart').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' && e.key !== ' ') return;
+  const hit = e.target.closest('.bar-hit');
+  if (!hit) return;
+  e.preventDefault();
+  toggleMonthBar(hit);
 });
 
 $('#chartReadout').addEventListener('click', e => {
   if (!e.target.closest('#clearMonthBtn')) return;
   selectedMonth = -1;
-  renderMonthAndCats();
+  renderMonthAndCats(true);
+});
+
+$('#fuelHelpBtn').addEventListener('click', () => {
+  const box = $('#fuelHelpBox');
+  const open = box.classList.toggle('collapsed') === false;
+  $('#fuelHelpBtn').setAttribute('aria-expanded', String(open));
+  box.setAttribute('aria-hidden', String(!open));
+});
+
+$('#statsEmpty').addEventListener('click', e => {
+  if (e.target.closest('[data-go="add"]')) show('add');
 });
 
 $('#catList').addEventListener('click', e => {
   const btn = e.target.closest('.cat-btn');
   if (!btn) return;
   filterType = btn.dataset.cat;
-  searchQuery = selectedMonth >= 0
+  filterPeriod = selectedMonth >= 0
     ? `${selectedYear}-${String(selectedMonth + 1).padStart(2, '0')}`
     : selectedYear;
-  $('#searchInput').value = searchQuery;
-  $('#searchClear').hidden = !searchQuery;
+  renderPeriodBar();
   syncFilterPills();
   renderList();
   dirty.list = false;
@@ -645,7 +946,7 @@ function renderCatRows(byType, countByType, total, emptyText) {
     const t = typeOf(id);
     const cnt = countByType[id] || 0;
     const pct = v / total * 100;
-    return `<button type="button" class="cat cat-btn" data-cat="${id}">
+    return `<button type="button" class="cat cat-btn" data-cat="${esc(id)}">
       <div class="top">
         <span class="cat-name">${t.label}<small class="cat-cnt">${cnt} 笔</small></span>
         <span class="cat-val"><b>${money(v)}</b><em>${pct.toFixed(1)}%</em><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
@@ -655,7 +956,7 @@ function renderCatRows(byType, countByType, total, emptyText) {
   }).join('');
 }
 
-function renderMonthAndCats() {
+function renderMonthAndCats(reuseChart = false) {
   if (!lastSummary || !lastSummary.expense) {
     $('#chartReadout').textContent = '';
     $('#monthChart').innerHTML = '<div class="empty compact">本年暂无支出</div>';
@@ -674,7 +975,9 @@ function renderMonthAndCats() {
     $('#catHeading').textContent = '分类支出';
     renderCatRows(lastSummary.byType, lastSummary.countByType, lastSummary.expense, '本年暂无支出');
   }
-  $('#monthChart').innerHTML = monthChartSVG(months, selectedMonth);
+  const existingSvg = reuseChart ? $('#monthChart svg.chart') : null;
+  if (existingSvg) updateMonthChartSelection(existingSvg, selectedMonth);
+  else $('#monthChart').innerHTML = monthChartSVG(months, selectedMonth);
 }
 
 function renderStats() {
@@ -695,25 +998,25 @@ function renderStats() {
   const net = s.expense - s.income;
 
   const mainSub = [
-    s.activeMonths > 0 ? `月均 ${money(s.expense / s.activeMonths)}（${s.activeMonths} 个月）` : '本年暂无支出记录',
-    ...(s.income > 0 ? [`<span class="inc">顺风车 +${money(s.income)}</span>`, `净支出 ${money(net)}`] : []),
+    s.activeMonths > 0 ? `<span class="kpi-chip">月均 ${money(s.expense / s.activeMonths)}（${s.activeMonths} 个月）</span>` : '<span class="kpi-chip">本年暂无支出记录</span>',
+    ...(s.income > 0 ? [`<span class="kpi-chip inc">顺风车 +${money(s.income)}</span>`, `<span class="kpi-chip">净支出 ${money(net)}</span>`] : []),
   ];
 
   const fuelCard = avg
-    ? { val: `${avg.l100.toFixed(2)}<small> L/100km</small>`, sub: `油费 ¥${avg.costPerKm.toFixed(2)}/km · ${segs.length} 段实测` }
+    ? { val: `${avg.l100.toFixed(2)}<small> L/100km</small>`, sub: `<span class="kpi-chip">油费 ¥${avg.costPerKm.toFixed(2)}/km</span><span class="kpi-chip">${segs.length} 段实测</span>` }
     : est
-      ? { val: `${est.l100.toFixed(2)}<small> L/100km</small>`, sub: `估算 · 油费 ¥${est.costPerKm.toFixed(2)}/km` }
-      : { val: '—', sub: '记两次加油后计算' };
+      ? { val: `${est.l100.toFixed(2)}<small> L/100km</small>`, sub: `<span class="kpi-chip">累计估算</span><span class="kpi-chip">油费 ¥${est.costPerKm.toFixed(2)}/km</span>` }
+      : { val: '—', sub: '<span class="kpi-chip">记两次加油后计算</span>' };
 
   const distCard = dist > 0
-    ? { val: `${dist.toLocaleString('zh-CN')}<small> km</small>`, sub: s.expense > 0 ? `综合 ¥${(s.expense / dist).toFixed(2)}/km` : `共 ${s.expenseCount} 笔` }
-    : { val: '—', sub: '记两次里程后计算' };
+    ? { val: `${dist.toLocaleString('zh-CN')}<small> km</small>`, sub: s.expense > 0 ? `<span class="kpi-chip">综合 ¥${(s.expense / dist).toFixed(2)}/km</span>` : `<span class="kpi-chip">共 ${s.expenseCount} 笔</span>` }
+    : { val: '—', sub: '<span class="kpi-chip">记两次里程后计算</span>' };
 
   $('#statsSummary').innerHTML = `
     <div class="kpi-cell kpi-main">
       <div class="kpi-lbl">${year} 年支出</div>
       <div class="kpi-val">${money(s.expense)}</div>
-      <div class="kpi-sub">${mainSub.join(' · ')}</div>
+      <div class="kpi-sub">${mainSub.join('')}</div>
     </div>
     <div class="kpi-cell">
       <div class="kpi-lbl">百公里油耗</div>
@@ -726,13 +1029,21 @@ function renderStats() {
       <div class="kpi-sub">${distCard.sub}</div>
     </div>`;
 
+  const yearEmpty = s.expense === 0 && s.income === 0 && segs.length === 0;
+  $('#statsEmpty').hidden = !yearEmpty;
+  $('#statsBody').hidden = yearEmpty;
+  if (yearEmpty) {
+    $('#statsEmpty').innerHTML = `<div class="empty">${year} 年还没有记账记录<br><button type="button" class="btn primary empty-btn" data-go="add">去记一笔</button></div>`;
+    return;
+  }
+
   renderMonthAndCats();
 
   $('#fuelList').innerHTML = segs.length
-    ? `<table><thead><tr><th>结算日期</th><th>行驶里程</th><th>百公里油耗</th><th>每公里油费</th></tr></thead><tbody>${
-        segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance.toLocaleString('zh-CN')} km</td><td class="strong">${x.l100.toFixed(2)} L</td><td>¥${x.costPerKm.toFixed(2)}</td></tr>`).join('')
+    ? `<table><thead><tr><th>日期</th><th>里程</th><th>油耗</th><th>油费</th></tr></thead><tbody>${
+        segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance.toLocaleString('zh-CN')} km</td><td class="strong">${x.l100.toFixed(2)} L</td><td>¥${x.costPerKm.toFixed(2)}/km</td></tr>`).join('')
       }</tbody></table>`
-    : '<p class="hint inner-hint">暂无完整加满区间</p>';
+    : '<p class="hint inner-hint">连续记两次“加满”后生成区间表</p>';
 }
 
 // ---------- 设置与备份 ----------
@@ -740,6 +1051,7 @@ function renderCarBadge(name) {
   const b = $('#carBadge');
   $('#carBadgeText').textContent = name || '设车名';
   b.classList.toggle('is-empty', !name);
+  b.setAttribute('aria-label', name ? `当前车辆：${name}，点击修改` : '设置车辆名称');
 }
 
 $('#carBadge').addEventListener('click', () => {
@@ -756,14 +1068,18 @@ function renderMetaStrip() {
 }
 
 $('#carName').addEventListener('change', async e => {
-  const v = e.target.value.trim();
-  await db.setMeta('carName', v);
+  const v = e.target.value.trim().slice(0, 24);
+  e.target.value = v;
+  const res = await safeDb(() => db.setMeta('carName', v), '保存车名失败');
+  if (!res.ok) return;
   renderCarBadge(v);
   toast(v ? '已保存车辆名称' : '已清除车辆名称');
 });
 
 async function renderBackupInfo() {
-  const t = await db.getMeta('lastBackup');
+  const res = await safeDb(() => db.getMeta('lastBackup'), '读取备份状态失败');
+  if (!res.ok) return;
+  const t = res.data;
   const el = $('#backupInfo');
   const notice = $('#backupNotice');
   const days = t ? Math.floor((Date.now() - t) / 86400000) : 0;
@@ -785,11 +1101,19 @@ $('#backupNotice').addEventListener('click', () => show('settings'));
 
 const stamp = () => today().replace(/-/g, '');
 
-$('#exportJson').addEventListener('click', async () => {
-  const settings = { carName: await db.getMeta('carName') || '' };
+async function runExportJson() {
+  const metaRes = await safeDb(() => db.getMeta('carName'), '读取车名失败');
+  const settings = { carName: (metaRes.ok && metaRes.data) || '' };
   const ok = await saveFile(`车账本备份_${stamp()}.json`, toJSON(records, settings), 'application/json');
-  if (ok) { await db.setMeta('lastBackup', Date.now()); renderBackupInfo(); toast('备份已导出'); }
-});
+  if (ok) {
+    await safeDb(() => db.setMeta('lastBackup', Date.now()), '更新备份时间失败');
+    renderBackupInfo();
+    toast('备份已导出');
+  }
+  return ok;
+}
+
+$('#exportJson').addEventListener('click', runExportJson);
 
 $('#exportCsv').addEventListener('click', async () => {
   if (!records.length) return toast('暂无数据');
@@ -803,13 +1127,23 @@ $('#importFile').addEventListener('change', async e => {
   e.target.value = '';
   if (!file) return;
   try {
-    const { records: recs, settings } = parseJSON(await file.text());
-    if (!(await confirmSheet(`备份中有 ${recs.length} 条记录。恢复后将替换当前全部 ${records.length} 条记录，确定继续？`, '替换并恢复', true))) return;
-    await db.replaceAll(recs);
+    const { records: recs, settings, exportedAt } = parseJSON(await file.text());
+    const parts = [];
+    if (exportedAt) {
+      const d = new Date(exportedAt);
+      if (!Number.isNaN(d.getTime())) parts.push(`备份时间 ${d.toLocaleDateString('zh-CN')}`);
+    }
+    if (settings.carName) parts.push(`车辆「${settings.carName}」`);
+    const metaDesc = parts.length ? `（${parts.join('，')}）` : '';
+    const msg = `备份中有 ${recs.length} 条记录${metaDesc}。恢复后将替换当前全部 ${records.length} 条记录，确定继续？`;
+    if (!(await confirmSheet(msg, '替换并恢复', true))) return;
+    const res = await safeDb(() => db.replaceAll(recs), '恢复失败');
+    if (!res.ok) return;
     if (settings.carName !== undefined) {
-      await db.setMeta('carName', settings.carName);
-      $('#carName').value = settings.carName;
-      renderCarBadge(settings.carName);
+      const name = String(settings.carName || '').trim().slice(0, 24);
+      await safeDb(() => db.setMeta('carName', name), '保存车名失败');
+      $('#carName').value = name;
+      renderCarBadge(name);
     }
     await refresh();
     toast(`已恢复 ${recs.length} 条记录`);
@@ -823,8 +1157,16 @@ $('#importFile').addEventListener('change', async e => {
 
 $('#clearAll').addEventListener('click', async () => {
   if (!records.length) return toast('暂无数据');
-  if (!(await confirmSheet(`将永久删除全部 ${records.length} 条记录，且无法恢复。建议先导出备份。确定清空？`, '清空全部数据', true))) return;
-  await db.clear();
+  const ans = await confirmSheet(
+    `将永久删除全部 ${records.length} 条记录，且无法恢复。建议先导出备份。确定清空？`,
+    '清空全部数据',
+    true,
+    { defaultFocus: 'cancel', extraLabel: '先导出备份' }
+  );
+  if (ans === 'export') { await runExportJson(); return; }
+  if (ans !== true) return;
+  const res = await safeDb(() => db.clear(), '清空失败');
+  if (!res.ok) return;
   resetForm();
   await refresh();
   toast('已清空');
@@ -839,7 +1181,9 @@ $('#aboutToggle').addEventListener('click', () => {
 
 // ---------- 启动 ----------
 async function refresh() {
-  records = (await db.getAll()).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt);
+  const res = await safeDb(() => db.getAll(), '读取记录失败');
+  if (!res.ok) return false;
+  records = res.data.sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt || 0) - (a.createdAt || 0));
   fuel = computeFuel(records);
   dirty.list = true;
   dirty.stats = true;
@@ -847,27 +1191,46 @@ async function refresh() {
   if (activeView === 'stats') { renderStats(); dirty.stats = false; }
   if (activeView === 'settings') renderMetaStrip();
   updateOdoHint();
-  prefillFuelPrice();
+  if (!hasUnsavedInput()) prefillFuelPrice();
   renderBackupInfo();
+  return true;
 }
 
-(async () => {
+async function initApp() {
   resetForm();
-  const carName = (await db.getMeta('carName')) || '';
+  const restored = restoreDraft();
+  const carRes = await safeDb(() => db.getMeta('carName'), '读取设置失败');
+  const carName = (carRes.ok && carRes.data) || '';
   $('#carName').value = carName;
   renderCarBadge(carName);
-  await refresh();
-  const isLocal = location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
-  if ('serviceWorker' in navigator && !isLocal) {
-    // 新版缓存接管后自动刷新一次，免得要关两次 App 才看到更新
-    if (navigator.serviceWorker.controller) {
-      let reloaded = false;
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (reloaded) return;
-        reloaded = true;
-        location.reload();
-      });
-    }
-    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  const ok = await refresh();
+  document.body.classList.remove('is-loading');
+  if (!ok) {
+    $('#list').innerHTML = '<div class="empty">本地数据库读取失败<br><button type="button" class="btn primary empty-btn" data-action="retry-init">重试</button></div>';
+  } else if (restored) {
+    toast('已恢复上次未保存草稿');
   }
-})();
+}
+
+initApp();
+
+const isLocal = location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+if ('serviceWorker' in navigator && !isLocal) {
+  if (navigator.serviceWorker.controller) {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (pendingSwRefresh) return;
+      if (editing || hasUnsavedInput()) {
+        pendingSwRefresh = true;
+        toast('有新版本可用，保存后点此刷新', {
+          ms: 8000,
+          actionLabel: '刷新',
+          onAction: () => location.reload(),
+        });
+        return;
+      }
+      pendingSwRefresh = true;
+      location.reload();
+    });
+  }
+  navigator.serviceWorker.register('./sw.js').catch(() => {});
+}

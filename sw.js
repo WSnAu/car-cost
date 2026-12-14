@@ -1,5 +1,5 @@
-// 离线缓存：缓存优先，冷启动秒开；发布新版本时修改 CACHE 版本号即可后台更新。
-const CACHE = 'car-cost-v11';
+// 离线缓存：HTML 联网优先更新，静态资源缓存优先；发布新版本时修改 CACHE 版本号即可。
+const CACHE = 'car-cost-v12';
 const ASSETS = [
   './', './index.html', './manifest.json', './css/style.css',
   './js/app.js', './js/db.js', './js/types.js', './js/fuel.js', './js/stats.js', './js/backup.js',
@@ -20,7 +20,24 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+
+  if (req.mode === 'navigate' || url.pathname.endsWith('/index.html')) {
+    e.respondWith(
+      fetch(req)
+        .then(res => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE).then(c => c.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req, { ignoreSearch: true }).then(c => c || caches.match('./index.html')))
+    );
+    return;
+  }
+
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(cached => {
       if (cached) return cached;

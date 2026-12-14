@@ -1,4 +1,4 @@
-import { typeOf, isIncome } from './types.js';
+import { TYPES, typeOf, isIncome } from './types.js';
 
 const isMobile = () => /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
   (navigator.maxTouchPoints > 1 && /Mac/.test(navigator.userAgent));
@@ -24,17 +24,47 @@ export function toJSON(records, settings) {
   return JSON.stringify({ app: 'car-cost', version: 1, exportedAt: new Date().toISOString(), settings, records }, null, 1);
 }
 
+function isValidDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const [y, m, d] = s.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+const VALID_TYPE_IDS = new Set(TYPES.map(t => t.id));
+const posNumOrNull = v => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : null);
+
 export function parseJSON(text) {
   const data = JSON.parse(text);
-  const records = Array.isArray(data) ? data : data.records;
-  if (!Array.isArray(records)) throw new Error('文件中没有记录数据');
-  for (const r of records) {
-    if (!r || typeof r.id !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(r.date) ||
-        typeof r.type !== 'string' || typeof r.amount !== 'number') {
+  const raw = Array.isArray(data) ? data : data?.records;
+  if (!Array.isArray(raw)) throw new Error('文件中没有记录数据');
+  const records = raw.map(r => {
+    if (!r || typeof r.id !== 'string' || !r.id.trim() || !isValidDate(r.date) ||
+        typeof r.type !== 'string' || typeof r.amount !== 'number' || !Number.isFinite(r.amount) || r.amount <= 0) {
       throw new Error('备份文件格式不正确');
     }
-  }
-  return { records, settings: data.settings || {} };
+    const type = VALID_TYPE_IDS.has(r.type) ? r.type : 'other';
+    const createdAt = typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? r.createdAt : Date.now();
+    const out = {
+      id: r.id.trim(),
+      date: r.date,
+      type,
+      amount: r.amount,
+      odometer: posNumOrNull(r.odometer),
+      note: typeof r.note === 'string' ? r.note.slice(0, 120) : '',
+      createdAt,
+    };
+    if (type === 'fuel') {
+      out.price = posNumOrNull(r.price);
+      out.liters = posNumOrNull(r.liters);
+      out.full = r.full !== false;
+    }
+    return out;
+  });
+  const settings = data && !Array.isArray(data) && data.settings && typeof data.settings === 'object' ? data.settings : {};
+  const exportedAt = data && !Array.isArray(data) && typeof data.exportedAt === 'string' ? data.exportedAt : null;
+  return { records, settings, exportedAt };
 }
 
 export function toCSV(records, fuelById) {
@@ -48,6 +78,10 @@ export function toCSV(records, fuelById) {
       seg ? seg.l100.toFixed(2) : '', r.note || '',
     ];
   });
-  const esc = v => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-  return '﻿' + [head, ...rows].map(r => r.map(esc).join(',')).join('\r\n');
+  const esc = (v, idx) => {
+    let s = String(v);
+    if (idx === 9 && /^[=+\-@]/.test(s)) s = "'" + s;
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  return '\uFEFF' + [head, ...rows].map(r => r.map((v, i) => esc(v, i)).join(',')).join('\r\n');
 }
