@@ -17,6 +17,9 @@ function open() {
           db.close();
           dbPromise = null;
         };
+        db.onclose = () => {
+          dbPromise = null;
+        };
         resolve(db);
       };
       req.onerror = () => { dbPromise = null; reject(req.error); };
@@ -26,14 +29,23 @@ function open() {
   return dbPromise;
 }
 
-async function run(store, mode, fn) {
+async function run(store, mode, fn, retried = false) {
   const db = await open();
+  let tx;
+  try {
+    tx = db.transaction(store, mode);
+  } catch (err) {
+    if (!retried && err && err.name === 'InvalidStateError') {
+      dbPromise = null;
+      return run(store, mode, fn, true);
+    }
+    throw err;
+  }
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(store, mode);
     const req = fn(tx.objectStore(store));
     tx.oncomplete = () => resolve(req ? req.result : undefined);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error);
+    tx.onerror = () => reject(tx.error || new Error('数据库操作失败'));
+    tx.onabort = () => reject(tx.error || new Error('数据库事务已中止'));
   });
 }
 

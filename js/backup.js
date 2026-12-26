@@ -69,7 +69,12 @@ export function parseJSON(text) {
 
 export function toCSV(records, fuelById) {
   const head = ['日期', '类型', '收支', '金额', '单价', '升数', '里程表', '是否加满', '段油耗(L/100km)', '备注'];
-  const rows = [...records].sort((a, b) => a.date.localeCompare(b.date)).map(r => {
+  const rows = [...records]
+    .sort((a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.odometer || 0) - (b.odometer || 0) ||
+      (a.createdAt || 0) - (b.createdAt || 0))
+    .map(r => {
     const seg = fuelById.get(r.id);
     return [
       r.date, typeOf(r.type).label, isIncome(r) ? '收入' : '支出', r.amount.toFixed(2),
@@ -80,7 +85,7 @@ export function toCSV(records, fuelById) {
   });
   const esc = (v, idx) => {
     let s = String(v);
-    if (idx === 9 && /^[=+\-@]/.test(s)) s = "'" + s;
+    if (idx === 9 && /^[\t\r ]*[=+\-@]/.test(s)) s = "'" + s;
     return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   return '\uFEFF' + [head, ...rows].map(r => r.map((v, i) => esc(v, i)).join(',')).join('\r\n');

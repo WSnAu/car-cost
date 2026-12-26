@@ -202,8 +202,11 @@ body.is-editing .car-pill {
   display: none;
 }
 body.is-editing {
-  --tabbar-h: 0px;
+  --tabbar-h: env(safe-area-inset-bottom);
   padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+body.is-editing.kb-open {
+  --tabbar-h: 0px;
 }
 body.is-editing .tabbar {
   display: none;

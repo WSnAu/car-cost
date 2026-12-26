@@ -1,3 +1,8 @@
+const byChrono = (a, b) =>
+  a.date.localeCompare(b.date) ||
+  (a.odometer || 0) - (b.odometer || 0) ||
+  (a.createdAt || 0) - (b.createdAt || 0);
+
 // 油耗计算（加满法）
 // 以一次“加满”为起点，到下一次“加满”为一段：
 //   段油耗 = 段内（不含起点、含终点）所有加油升数 ÷ 里程差 × 100
@@ -5,19 +10,20 @@
 export function computeFuel(records) {
   const fuels = records
     .filter(r => r.type === 'fuel' && r.odometer > 0 && r.liters > 0)
-    .sort((a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0));
+    .sort(byChrono);
 
   const segments = [];
-  let base = null, liters = 0, cost = 0;
+  let base = null, prevOdo = null, liters = 0, cost = 0;
   for (const r of fuels) {
-    if (base && r.odometer <= base.odometer) {
-      // 换车或里程表归零时断链，避免跨表计算
+    if (base && (r.odometer < prevOdo || (r.full && r.odometer <= base.odometer))) {
+      // 换车或里程表归零时断链，避免跨表计算；保留同里程补满累加
       base = r.full ? r : null;
+      prevOdo = r.full ? r.odometer : null;
       liters = 0;
       cost = 0;
       continue;
     }
-    if (base) { liters += r.liters; cost += r.amount; }
+    if (base) { liters += r.liters; cost += r.amount; prevOdo = r.odometer; }
     if (r.full) {
       if (base && r.odometer > base.odometer) {
         const distance = r.odometer - base.odometer;
@@ -28,7 +34,7 @@ export function computeFuel(records) {
           costPerKm: cost / distance,
         });
       }
-      base = r; liters = 0; cost = 0;
+      base = r; prevOdo = r.odometer; liters = 0; cost = 0;
     }
   }
   return { segments, byId: new Map(segments.map(s => [s.id, s])) };
@@ -49,7 +55,7 @@ export function averageFuel(segments) {
 export function computeOverall(records) {
   const list = records
     .filter(r => r.type === 'fuel' && r.odometer > 0 && r.liters > 0)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    .sort(byChrono);
 
   let distance = 0, liters = 0, cost = 0, count = 0;
   let chain = [];

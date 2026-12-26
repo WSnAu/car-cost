@@ -37,7 +37,10 @@ export function summarize(records, year) {
 export function computeYearDistance(records, year) {
   const ordered = records
     .filter(r => r.odometer > 0)
-    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
+    .sort((a, b) =>
+      a.date.localeCompare(b.date) ||
+      (a.odometer || 0) - (b.odometer || 0) ||
+      (a.createdAt || 0) - (b.createdAt || 0));
   const inYear = ordered.filter(r => r.date.startsWith(year));
   if (!inYear.length) return 0;
 
@@ -62,8 +65,9 @@ export function computeYearDistance(records, year) {
 export function monthChartSVG(months, activeIdx = -1) {
   const max = Math.max(...months.map(m => m.expense), 0);
   const nice = niceMax(max);
-  const maxLabelLen = Math.max(short(nice).length, short(nice / 2).length);
-  const left = maxLabelLen >= 4 ? 46 : 38;
+  const labelWidth = s => [...s].reduce((w, ch) => w + (ch.charCodeAt(0) > 127 ? 12 : 7.5), 0);
+  const maxLabelW = Math.max(labelWidth(short(nice)), labelWidth(short(nice / 2)), labelWidth('0'));
+  const left = Math.max(38, Math.ceil(maxLabelW) + 10);
   const W = 340, H = 172, right = 6, bottom = 22, top = 14;
   const plotW = W - left - right;
   const plotH = H - bottom - top;
@@ -121,4 +125,8 @@ function niceMax(v) {
   for (const k of [1, 2, 2.5, 5, 10]) if (k * p >= v) return k * p;
   return 10 * p;
 }
-const short = v => v >= 10000 ? (v / 10000).toFixed(v % 10000 ? 1 : 0) + '万' : String(Math.round(v));
+const short = v => {
+  if (v >= 10000) return (v / 10000).toFixed(v % 10000 ? 1 : 0) + '万';
+  if (v > 0 && v < 10 && !Number.isInteger(v)) return v.toFixed(1);
+  return String(Math.round(v));
+};

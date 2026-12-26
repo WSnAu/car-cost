@@ -25,6 +25,7 @@ let lastSummary = null;
 let dirty = { list: true, stats: true };
 let editing = null;          // 正在编辑的记录
 let editSnapshot = '';
+let pendingLeave = null;     // 程序主动调用 history.back() 退出编辑时的挂起目标
 let listScroll = 0;
 let derived = 'liters';      // 当前由程序自动计算的字段：amount / price / liters
 let fuelEdited = [];         // 最近手动修改的字段（最多 2 个）
@@ -33,17 +34,23 @@ let isSaving = false;
 let pendingSwRefresh = false;
 
 // ---------- 工具 ----------
-const money = v => '¥' + (Math.round(v * 100) / 100).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const money = v => {
+  const n = Math.round(v * 100) / 100;
+  const abs = Math.abs(n).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (n < 0 ? '-¥' : '¥') + abs;
+};
 const num = v => {
   if (v === null || v === undefined) return null;
   const s = String(v).trim().replace(/[,\s]/g, '');
-  if (!s || !/^-?\d+(\.\d+)?$/.test(s)) return null;
+  if (!s || !/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 };
 const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const today = () => { const d = new Date(); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 10); };
+const fmtLocalDate = d =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const today = () => fmtLocalDate(new Date());
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const fmtPeriodLabel = p => (p.length === 7 ? `${p.slice(0, 4)}年${Number(p.slice(5))}月` : `${p}年`);
 
@@ -74,7 +81,10 @@ function toast(msg, opts = 2200) {
     btn.type = 'button';
     btn.className = 'toast-action';
     btn.textContent = actionLabel;
+    let acted = false;
     btn.addEventListener('click', () => {
+      if (acted) return;
+      acted = true;
       clearTimeout(toastTimer);
       t.classList.remove('show', 'has-action');
       onAction();
@@ -102,6 +112,7 @@ const TITLES = { add: '记一笔', list: '明细', stats: '统计', settings: '�
 const tabbar = $('#tabbar');
 
 function show(view, scrollY = 0) {
+  if (isTextInput(document.activeElement)) document.activeElement.blur();
   activeView = view;
   document.body.dataset.view = view;
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
@@ -128,12 +139,18 @@ function show(view, scrollY = 0) {
   syncTopbarScroll();
 }
 
-function backToList(fromPop = false, savedId = null) {
+function backToList(fromPop = false, savedId = null, targetView = 'list') {
   if (!fromPop && history.state && history.state.editId) {
+    pendingLeave = { savedId, targetView };
     history.back();
     return;
   }
-  resetForm();
+  pendingLeave = null;
+  resetForm({ keepDraft: true });
+  if (targetView !== 'list') {
+    show(targetView);
+    return;
+  }
   show('list', savedId ? 0 : listScroll);
   if (savedId) {
     requestAnimationFrame(() => {
@@ -150,15 +167,12 @@ function backToList(fromPop = false, savedId = null) {
 }
 
 tabbar.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
-  if (editing) {
-    if (b.dataset.view === 'list') return backToList();
-    resetForm();
-  }
+  if (editing) return requestLeaveEdit(false, b.dataset.view);
   show(b.dataset.view);
 }));
 
 // ---------- iOS 底部操作菜单 ----------
-let sheetResolve = null;
+let closeActiveSheet = null;
 let sheetCloseTimer = 0;
 function setShellInert(flag) {
   ['#pageHeader', 'main', '#tabbar'].forEach(sel => {
@@ -169,10 +183,7 @@ function setShellInert(flag) {
 
 function confirmSheet(message, okLabel = '确定', destructive = true, opts = {}) {
   const { defaultFocus = destructive ? 'cancel' : 'ok', extraLabel = '' } = opts;
-  if (sheetResolve) {
-    sheetResolve(false);
-    sheetResolve = null;
-  }
+  if (closeActiveSheet) closeActiveSheet(false);
   clearTimeout(sheetCloseTimer);
   const prevFocus = document.activeElement;
   const backdrop = $('#sheetBackdrop');
@@ -193,11 +204,9 @@ function confirmSheet(message, okLabel = '确定', destructive = true, opts = {}
   });
 
   return new Promise(resolve => {
-    sheetResolve = resolve;
     const close = result => {
-      if (!sheetResolve) return;
-      const done = sheetResolve;
-      sheetResolve = null;
+      if (closeActiveSheet !== close) return;
+      closeActiveSheet = null;
       backdrop.classList.remove('open');
       document.body.classList.remove('sheet-open');
       setShellInert(false);
@@ -210,8 +219,9 @@ function confirmSheet(message, okLabel = '确定', destructive = true, opts = {}
       if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
         prevFocus.focus();
       }
-      done(result);
+      resolve(result);
     };
+    closeActiveSheet = close;
     const onOk = () => close(true);
     const onExtra = () => close('export');
     const onCancel = () => close(false);
@@ -240,6 +250,8 @@ function confirmSheet(message, okLabel = '确定', destructive = true, opts = {}
 }
 
 // ---------- 移动端键盘收起与视口回正 ----------
+const isTextInput = el => el && ((el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'file') || el.tagName === 'TEXTAREA');
+
 // 键盘弹起时隐藏底栏，并把保存条抬到键盘上方（iOS 布局视口不随键盘缩小）
 if (window.visualViewport) {
   const vv = window.visualViewport;
@@ -252,12 +264,11 @@ if (window.visualViewport) {
   vv.addEventListener('resize', syncKb);
   vv.addEventListener('scroll', syncKb);
 }
-const isTextInput = el => el && ((el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'file') || el.tagName === 'TEXTAREA');
 
 document.addEventListener('pointerdown', e => {
   const active = document.activeElement;
   if (!isTextInput(active)) return;
-  if (!e.target.closest('input, textarea, select, label:not(.toggle)')) {
+  if (!e.target.closest('input, textarea, select, button, a, label:not(.toggle)')) {
     active.blur();
   }
 });
@@ -293,11 +304,28 @@ $('#typeGrid').innerHTML = TYPES.map(t =>
 ).join('');
 $('#typeGrid').addEventListener('click', e => {
   const b = e.target.closest('button');
-  if (b) {
-    localStorage.setItem(LAST_TYPE_KEY, b.dataset.type);
-    setType(b.dataset.type);
-    saveDraftDebounced();
+  if (!b) return;
+  const prevType = currentType;
+  const nextType = b.dataset.type;
+  if (!editing) localStorage.setItem(LAST_TYPE_KEY, nextType);
+  setType(nextType);
+  if (nextType === 'fuel' && prevType !== 'fuel') {
+    if (num(F.amount.value) > 0) {
+      const hasValidPrice = num(F.price.value) > 0;
+      const base = (pricePrefilled && hasValidPrice)
+        ? ['price']
+        : fuelEdited.filter(x => x !== 'amount' && (x !== 'price' || hasValidPrice));
+      fuelEdited = [...base, 'amount'].slice(-2);
+      if (fuelEdited.length === 2) {
+        derived = FUEL_KEYS.find(x => !fuelEdited.includes(x));
+      } else if (derived === 'amount') {
+        derived = 'liters';
+      }
+      markAuto();
+    }
+    recalcFuel();
   }
+  saveDraftDebounced();
 });
 
 function setType(type) {
@@ -373,7 +401,7 @@ function restoreDraft() {
     F.note.value = d.note || '';
     pricePrefilled = false;
     fuelEdited = FUEL_KEYS.filter(k => num(F[k].value) > 0).slice(0, 2);
-    if (fuelEdited.length === 2) derived = FUEL_KEYS.find(x => !fuelEdited.includes(x));
+    derived = fuelEdited.length === 2 ? FUEL_KEYS.find(x => !fuelEdited.includes(x)) : 'liters';
     setType(t);
     return hasUnsavedInput();
   } catch {
@@ -432,24 +460,49 @@ function fail(input, msg) {
   input.focus();
 }
 
-form.addEventListener('input', e => {
-  saveDraftDebounced();
-  const cell = e.target.closest('.pair-cell.error');
-  if (cell) cell.classList.remove('error');
-  const box = e.target.closest('.error');
+function clearBoxError(target) {
+  const box = target.closest('.field, .amount-frame');
   if (!box) return;
   box.classList.remove('error');
-  e.target.removeAttribute('aria-invalid');
-  e.target.removeAttribute('aria-describedby');
+  box.querySelectorAll('.error').forEach(el => el.classList.remove('error'));
+  box.querySelectorAll('[aria-invalid]').forEach(el => {
+    el.removeAttribute('aria-invalid');
+    el.removeAttribute('aria-describedby');
+  });
   if (box.nextElementSibling?.classList.contains('field-msg')) box.nextElementSibling.remove();
-});
-form.addEventListener('change', saveDraftDebounced);
+}
 
-function updateOdoHint() {
+form.addEventListener('input', e => {
+  saveDraftDebounced();
+  clearBoxError(e.target);
+});
+form.addEventListener('change', e => {
+  saveDraftDebounced();
+  clearBoxError(e.target);
+});
+
+function getLatestOdometer(excludeId = null) {
+  let latestDate = '';
   let maxOdo = 0;
   for (const r of records) {
-    if (r.odometer > maxOdo && (!editing || r.id !== editing.id)) maxOdo = r.odometer;
+    if (!(r.odometer > 0) || (excludeId && r.id === excludeId)) continue;
+    if (!latestDate) {
+      latestDate = r.date;
+      maxOdo = r.odometer;
+    } else if (r.date === latestDate) {
+      if (r.odometer > maxOdo) maxOdo = r.odometer;
+    } else if (r.date < latestDate) {
+      break;
+    } else {
+      latestDate = r.date;
+      maxOdo = r.odometer;
+    }
   }
+  return maxOdo;
+}
+
+function updateOdoHint() {
+  const maxOdo = getLatestOdometer(editing ? editing.id : null);
   const el = $('#odoHint');
   if (maxOdo > 0) {
     el.textContent = `上次 ${maxOdo.toLocaleString('zh-CN')} km`;
@@ -468,13 +521,19 @@ function recalcFuel() {
   const v = { amount: num(F.amount.value), price: num(F.price.value), liters: num(F.liters.value) };
   const [x, y] = FUEL_KEYS.filter(k => k !== derived);
   if (!(v[x] > 0 && v[y] > 0)) {
-    if (!fuelEdited.includes(derived)) F[derived].value = '';
+    if (!fuelEdited.includes(derived)) {
+      if (derived === 'price') pricePrefilled = false;
+      F[derived].value = '';
+    }
     return;
   }
   const out = derived === 'amount' ? v.price * v.liters
     : derived === 'liters' ? v.amount / v.price
     : v.amount / v.liters;
-  if (out > 0) F[derived].value = round(out);
+  if (out > 0) {
+    if (derived === 'price') pricePrefilled = false;
+    F[derived].value = round(out);
+  }
 }
 
 FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
@@ -499,19 +558,21 @@ FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   recalcFuel();
 }));
 
-function resetForm() {
+function resetForm({ keepDraft = false } = {}) {
   editing = null;
   editSnapshot = '';
   pricePrefilled = false;
   derived = 'liters';
   fuelEdited = [];
-  clearDraft();
+  if (!keepDraft) clearDraft();
   form.reset();
   F.date.value = today();
   F.full.checked = true;
   $('#deleteBtn').hidden = true;
   $('#saveBtn').textContent = '保存';
+  if (keepDraft && restoreDraft()) return true;
   setType(savedType());
+  return false;
 }
 
 function startEdit(id) {
@@ -534,7 +595,8 @@ function startEdit(id) {
   $('#saveBtn').textContent = '保存修改';
   setType(r.type);
   editSnapshot = serializeForm();
-  history.pushState({ editId: id }, '');
+  if (history.state && history.state.editId) history.replaceState({ editId: id }, '');
+  else history.pushState({ editId: id }, '');
   show('add');
 }
 
@@ -544,21 +606,23 @@ form.addEventListener('submit', e => {
 });
 
 async function saveRecord() {
-  if (isSaving) return;
+  if (isSaving || pendingLeave) return;
+  if (isTextInput(document.activeElement)) document.activeElement.blur();
   const amount = num(F.amount.value);
+  const roundedAmount = amount !== null ? round(amount) : null;
   const odoRaw = F.odometer.value.trim();
   const odometer = num(odoRaw);
   if (!F.date.value) return fail(F.date, '选一下日期');
-  if (!(amount > 0) || amount > 10000000) return fail(F.amount, '填上有效金额（大于 0）');
-  if (odoRaw && (odometer === null || odometer < 0 || !Number.isInteger(odometer))) {
-    return fail(F.odometer, '里程请填非负整数');
+  if (!(roundedAmount > 0) || roundedAmount > 10000000) return fail(F.amount, '填上有效金额（至少 0.01 元）');
+  if (odoRaw && (odometer === null || odometer <= 0 || !Number.isInteger(odometer))) {
+    return fail(F.odometer, '里程请填正整数');
   }
 
   const rec = {
     id: editing ? editing.id : uid(),
     date: F.date.value,
     type: currentType,
-    amount: round(amount),
+    amount: roundedAmount,
     odometer: odometer || null,
     note: F.note.value.trim().slice(0, 120),
     createdAt: editing ? editing.createdAt : Date.now(),
@@ -572,19 +636,20 @@ async function saveRecord() {
     if (litersRaw && !(l > 0)) return fail(F.liters, '油量需大于 0');
     rec.price = p;
     rec.liters = l;
-    if (!rec.liters && rec.price > 0) rec.liters = round(amount / rec.price);
-    if (!rec.price && rec.liters > 0) rec.price = round(amount / rec.liters);
+    if (!rec.liters && rec.price > 0) rec.liters = round(rec.amount / rec.price);
+    if (!rec.price && rec.liters > 0) rec.price = round(rec.amount / rec.liters);
     rec.full = F.full.checked;
     if (!(rec.liters > 0)) return fail(F.liters, '单价和油量至少填一个');
     if (!(rec.odometer > 0)) return fail(F.odometer, '填上里程表读数，用来算油耗');
   }
 
   if (rec.odometer > 0) {
+    const cmp = (a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0);
     const byDate = records
       .filter(r => r.odometer > 0 && (!editing || r.id !== editing.id))
-      .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt - b.createdAt);
-    const prev = byDate.filter(r => r.date <= rec.date).pop();
-    const next = byDate.find(r => r.date > rec.date);
+      .sort(cmp);
+    const prev = byDate.filter(r => cmp(r, rec) < 0).pop();
+    const next = byDate.find(r => cmp(r, rec) > 0);
     if (prev && rec.odometer < prev.odometer) {
       const diff = (prev.odometer - rec.odometer).toLocaleString('zh-CN');
       const ok = await confirmSheet(
@@ -612,7 +677,6 @@ async function saveRecord() {
 
   isSaving = true;
   const saveBtn = $('#saveBtn');
-  const prevBtnText = saveBtn.textContent;
   saveBtn.disabled = true;
   saveBtn.textContent = '保存中…';
   try {
@@ -641,7 +705,7 @@ async function saveRecord() {
         const undoRes = await safeDb(() => db.remove(savedId), '撤销失败');
         if (!undoRes.ok) return;
         await refresh();
-        if (savedSnapshot) {
+        if (savedSnapshot && !editing && !hasUnsavedInput()) {
           sessionStorage.setItem(DRAFT_KEY, savedSnapshot);
           restoreDraft();
         }
@@ -651,48 +715,61 @@ async function saveRecord() {
   } finally {
     isSaving = false;
     saveBtn.disabled = false;
-    saveBtn.textContent = editing ? '保存修改' : prevBtnText;
+    saveBtn.textContent = editing ? '保存修改' : '保存';
   }
 }
 
 $('#saveBtn').addEventListener('click', saveRecord);
 
-async function requestLeaveEdit(fromPop = false) {
+async function requestLeaveEdit(fromPop = false, targetView = 'list') {
+  if (pendingLeave) return;
   if (editing && serializeForm() !== editSnapshot) {
     const ok = await confirmSheet('修改还没保存，确定放弃吗？', '放弃修改', true);
     if (!ok) {
-      if (fromPop) history.pushState({ editId: editing.id }, '');
+      if (fromPop && editing) history.pushState({ editId: editing.id }, '');
       return;
     }
   }
-  backToList(fromPop);
+  backToList(fromPop, null, targetView);
 }
 
 $('#backBtn').addEventListener('click', () => requestLeaveEdit(false));
 window.addEventListener('popstate', () => {
+  if (pendingLeave) {
+    const { savedId, targetView } = pendingLeave;
+    pendingLeave = null;
+    backToList(true, savedId, targetView);
+    return;
+  }
   if (editing) requestLeaveEdit(true);
 });
 
 $('#deleteBtn').addEventListener('click', async () => {
-  if (!editing) return;
+  if (!editing || isSaving || pendingLeave) return;
   const target = { ...editing };
   const t = typeOf(target.type);
   const msg = `确定删除 ${target.date} ${t.label} ${money(target.amount)}？`;
   if (!(await confirmSheet(msg, '删除记录', true))) return;
-  const res = await safeDb(() => db.remove(target.id), '删除失败');
-  if (!res.ok) return;
-  await refresh();
-  backToList();
-  toast(`已删除 ${t.label} ${money(target.amount)}`, {
-    ms: 5000,
-    actionLabel: '撤销',
-    onAction: async () => {
-      const undoRes = await safeDb(() => db.put(target), '恢复失败');
-      if (!undoRes.ok) return;
-      await refresh();
-      toast('已恢复记录');
-    },
-  });
+  if (!editing || isSaving || pendingLeave) return;
+  isSaving = true;
+  try {
+    const res = await safeDb(() => db.remove(target.id), '删除失败');
+    if (!res.ok) return;
+    await refresh();
+    backToList();
+    toast(`已删除 ${t.label} ${money(target.amount)}`, {
+      ms: 5000,
+      actionLabel: '撤销',
+      onAction: async () => {
+        const undoRes = await safeDb(() => db.put(target), '恢复失败');
+        if (!undoRes.ok) return;
+        await refresh();
+        toast('已恢复记录');
+      },
+    });
+  } finally {
+    isSaving = false;
+  }
 });
 
 // ---------- 明细 ----------
@@ -774,17 +851,22 @@ $('#filterBar').addEventListener('click', e => {
   renderList();
 });
 
+function clearListFilters() {
+  clearTimeout(searchTimer);
+  filterType = '';
+  filterPeriod = '';
+  searchQuery = '';
+  $('#searchInput').value = '';
+  $('#searchClear').hidden = true;
+  renderPeriodBar();
+  syncFilterPills();
+}
+
 $('#list').addEventListener('click', e => {
   if (e.target.closest('[data-go="add"]')) return show('add');
   if (e.target.closest('[data-action="retry-init"]')) return initApp();
   if (e.target.closest('[data-action="reset-filter"]')) {
-    filterType = '';
-    filterPeriod = '';
-    searchQuery = '';
-    $('#searchInput').value = '';
-    $('#searchClear').hidden = true;
-    renderPeriodBar();
-    syncFilterPills();
+    clearListFilters();
     renderList();
     return;
   }
@@ -813,9 +895,8 @@ function renderList() {
   }
   const todayStr = today();
   const yd = new Date();
-  yd.setMinutes(yd.getMinutes() - yd.getTimezoneOffset());
   yd.setDate(yd.getDate() - 1);
-  const yesterdayStr = yd.toISOString().slice(0, 10);
+  const yesterdayStr = fmtLocalDate(yd);
 
   const groups = new Map();
   for (const r of list) {
@@ -982,7 +1063,10 @@ function renderMonthAndCats(reuseChart = false) {
 
 function renderStats() {
   const years = getYears();
-  if (!selectedYear || !years.includes(selectedYear)) selectedYear = years[0];
+  if (!selectedYear || !years.includes(selectedYear)) {
+    selectedYear = years[0];
+    selectedMonth = -1;
+  }
   const year = selectedYear;
   const yIdx = years.indexOf(year);
   $('#yearLabel').textContent = `${year} 年`;
@@ -1060,7 +1144,7 @@ $('#carBadge').addEventListener('click', () => {
 });
 
 function renderMetaStrip() {
-  const maxOdo = records.reduce((m, r) => (r.odometer > m ? r.odometer : m), 0);
+  const maxOdo = getLatestOdometer();
   $('#metaStrip').innerHTML = `
     <div><span>累计记录</span><b>${records.length} 笔</b></div>
     <div><span>最新里程</span><b>${maxOdo ? maxOdo.toLocaleString('zh-CN') + ' km' : '—'}</b></div>
@@ -1133,18 +1217,19 @@ $('#importFile').addEventListener('change', async e => {
       const d = new Date(exportedAt);
       if (!Number.isNaN(d.getTime())) parts.push(`备份时间 ${d.toLocaleDateString('zh-CN')}`);
     }
-    if (settings.carName) parts.push(`车辆「${settings.carName}」`);
+    const safeName = typeof settings.carName === 'string' ? settings.carName.trim().slice(0, 24) : '';
+    if (safeName) parts.push(`车辆「${safeName}」`);
     const metaDesc = parts.length ? `（${parts.join('，')}）` : '';
     const msg = `备份中有 ${recs.length} 条记录${metaDesc}。恢复后将替换当前全部 ${records.length} 条记录，确定继续？`;
     if (!(await confirmSheet(msg, '替换并恢复', true))) return;
     const res = await safeDb(() => db.replaceAll(recs), '恢复失败');
     if (!res.ok) return;
     if (settings.carName !== undefined) {
-      const name = String(settings.carName || '').trim().slice(0, 24);
-      await safeDb(() => db.setMeta('carName', name), '保存车名失败');
-      $('#carName').value = name;
-      renderCarBadge(name);
+      await safeDb(() => db.setMeta('carName', safeName), '保存车名失败');
+      $('#carName').value = safeName;
+      renderCarBadge(safeName);
     }
+    clearListFilters();
     await refresh();
     toast(`已恢复 ${recs.length} 条记录`);
   } catch (err) {
@@ -1167,6 +1252,7 @@ $('#clearAll').addEventListener('click', async () => {
   if (ans !== true) return;
   const res = await safeDb(() => db.clear(), '清空失败');
   if (!res.ok) return;
+  clearListFilters();
   resetForm();
   await refresh();
   toast('已清空');
@@ -1197,8 +1283,7 @@ async function refresh() {
 }
 
 async function initApp() {
-  resetForm();
-  const restored = restoreDraft();
+  const restored = resetForm({ keepDraft: true });
   const carRes = await safeDb(() => db.getMeta('carName'), '读取设置失败');
   const carName = (carRes.ok && carRes.data) || '';
   $('#carName').value = carName;
@@ -1206,6 +1291,7 @@ async function initApp() {
   const ok = await refresh();
   document.body.classList.remove('is-loading');
   if (!ok) {
+    dirty.list = false;
     $('#list').innerHTML = '<div class="empty">本地数据库读取失败<br><button type="button" class="btn primary empty-btn" data-action="retry-init">重试</button></div>';
   } else if (restored) {
     toast('已恢复上次未保存草稿');
