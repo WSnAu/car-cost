@@ -1,4 +1,4 @@
-// 费用类型定义：统一线性 SVG 图标 + 语义色
+// 费用类型定义：统一线性 SVG 图标 + 语义色 token 映射
 export const TYPES = [
   {
     id: 'fuel', label: '加油',
@@ -37,4 +37,4 @@ export const TYPES = [
 export const typeOf = id => TYPES.find(t => t.id === id) || TYPES.find(t => t.id === 'other');
 export const isIncome = r => typeOf(r.type).income === true;
 export const iconSVG = (t, cls = 'type-ico') =>
-  `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${t.svg}</svg>`;
+  `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${t.svg}</svg>`;

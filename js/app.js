@@ -1,7 +1,7 @@
 import * as db from './db.js';
 import { TYPES, typeOf, isIncome, iconSVG } from './types.js';
 import { computeFuel, computeOverall, averageFuel } from './fuel.js';
-import { summarize, computeYearDistance, monthChartSVG, updateMonthChartSelection } from './stats.js';
+import { summarize, computeYearDistance, monthChartSVG, updateMonthChartSelection, fuelTrendSVG } from './stats.js';
 import { saveFile, toJSON, parseJSON, toCSV } from './backup.js';
 
 const $ = sel => document.querySelector(sel);
@@ -13,6 +13,7 @@ let fuel = { segments: [], byId: new Map() };
 const LAST_TYPE_KEY = 'lastType';
 const LAST_PRICE_KEY = 'lastFuelPrice';
 const DRAFT_KEY = 'carCostDraft';
+const THEME_KEY = 'carCostTheme';
 const savedType = () => { const t = localStorage.getItem(LAST_TYPE_KEY); return TYPES.some(x => x.id === t) ? t : 'fuel'; };
 let currentType = savedType();
 let activeView = 'add';
@@ -24,6 +25,7 @@ let selectedMonth = -1;
 let lastSummary = null;
 let dirty = { list: true, stats: true };
 let editing = null;          // 正在编辑的记录
+let editReturnView = 'list'; // 编辑退出后默认返回的视图（list / stats）
 let editSnapshot = '';
 let pendingLeave = null;     // 程序主动调用 history.back() 退出编辑时的挂起目标
 let listScroll = 0;
@@ -39,6 +41,13 @@ const money = v => {
   const abs = Math.abs(n).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   return (n < 0 ? '-¥' : '¥') + abs;
 };
+const moneyHTML = (v, prefix = '') => {
+  const n = Math.round(v * 100) / 100;
+  const abs = Math.abs(n).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const [intPart, decPart] = abs.split('.');
+  const sign = n < 0 ? '-' : prefix;
+  return `${sign}¥${intPart}<span class="dec">.${decPart}</span>`;
+};
 const num = v => {
   if (v === null || v === undefined) return null;
   const s = String(v).trim().replace(/[,\s]/g, '');
@@ -50,7 +59,12 @@ const round = (v, d = 2) => Math.round(v * 10 ** d) / 10 ** d;
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmtLocalDate = d =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const today = () => fmtLocalDate(new Date());
+const dateOffset = days => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return fmtLocalDate(d);
+};
+const today = () => dateOffset(0);
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 const fmtPeriodLabel = p => (p.length === 7 ? `${p.slice(0, 4)}年${Number(p.slice(5))}月` : `${p}年`);
 
@@ -96,16 +110,79 @@ function toast(msg, opts = 2200) {
   toastTimer = setTimeout(() => t.classList.remove('show', 'has-action'), ms);
 }
 
-// ---------- 页头滚动高亮 ----------
+// ---------- 外观主题切换（跟随系统 / 浅色 / 深色） ----------
+const darkMedia = window.matchMedia('(prefers-color-scheme: dark)');
+function getThemeMode() {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    return v === 'light' || v === 'dark' ? v : 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+function syncThemeMeta(mode) {
+  const isDark = mode === 'dark' || (mode === 'auto' && darkMedia.matches);
+  const meta = $('#themeColorMeta');
+  if (meta) meta.content = isDark ? '#0b0d12' : '#f4f5f7';
+}
+function applyTheme(mode, persist = true) {
+  const safeMode = mode === 'light' || mode === 'dark' ? mode : 'auto';
+  if (safeMode === 'auto') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = safeMode;
+  if (persist) {
+    try { localStorage.setItem(THEME_KEY, safeMode); } catch {}
+  }
+  syncThemeMeta(safeMode);
+  document.querySelectorAll('#themeSwitch button[data-theme-val]').forEach(btn => {
+    btn.setAttribute('aria-checked', String(btn.dataset.themeVal === safeMode));
+  });
+}
+applyTheme(getThemeMode(), false);
+darkMedia.addEventListener('change', () => {
+  if (getThemeMode() === 'auto') syncThemeMeta('auto');
+});
+$('#themeSwitch').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-theme-val]');
+  if (!btn) return;
+  applyTheme(btn.dataset.themeVal);
+});
+$('#themeSwitch').addEventListener('keydown', e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const btns = [...document.querySelectorAll('#themeSwitch button[data-theme-val]')];
+  const idx = btns.indexOf(document.activeElement);
+  if (idx < 0) return;
+  e.preventDefault();
+  const next = btns[(idx + (e.key === 'ArrowRight' ? 1 : -1) + btns.length) % btns.length];
+  next.focus();
+  applyTheme(next.dataset.themeVal);
+});
+
+// ---------- 页头滚动高亮与吸顶偏移同步 ----------
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 function syncTopbarScroll() {
   $('#pageHeader').classList.toggle('scrolled', window.scrollY > 8);
+}
+function syncHeaderHeight() {
+  const h = $('#pageHeader')?.offsetHeight;
+  if (h > 0) document.documentElement.style.setProperty('--header-h', `${h}px`);
 }
 let scrollRaf = 0;
 window.addEventListener('scroll', () => {
   if (scrollRaf) return;
   scrollRaf = requestAnimationFrame(() => { scrollRaf = 0; syncTopbarScroll(); });
 }, { passive: true });
+window.addEventListener('resize', syncHeaderHeight, { passive: true });
+syncHeaderHeight();
+
+// 水平容器平滑居中滚动（不依赖 scrollIntoView，避免干扰外层视口）
+function centerHorizontalChild(container, child) {
+  if (!container || !child) return;
+  const target = child.offsetLeft - (container.clientWidth - child.offsetWidth) / 2;
+  container.scrollTo({
+    left: Math.max(0, target),
+    behavior: reducedMotion.matches ? 'auto' : 'smooth',
+  });
+}
 
 // ---------- 页面切换与底栏 ----------
 const TITLES = { add: '记一笔', list: '明细', stats: '统计', settings: '设置' };
@@ -118,7 +195,7 @@ function show(view, scrollY = 0) {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
   const isEdit = view === 'add' && !!editing;
   document.body.classList.toggle('is-editing', isEdit);
-  const navView = isEdit ? 'list' : view;
+  const navView = isEdit ? editReturnView : view;
   tabbar.querySelectorAll('button').forEach(b => {
     const active = b.dataset.view === navView;
     b.classList.toggle('active', active);
@@ -131,36 +208,42 @@ function show(view, scrollY = 0) {
   $('#title').textContent = isEdit ? '编辑记录' : TITLES[view];
   if (view === 'list') {
     if (dirty.list) { renderList(); dirty.list = false; }
-    requestAnimationFrame(syncFilterFade);
+    requestAnimationFrame(() => { syncHeaderHeight(); syncFilterFade(); });
   }
   if (view === 'stats' && dirty.stats) { renderStats(); dirty.stats = false; }
   if (view === 'settings') renderMetaStrip();
   window.scrollTo(0, scrollY);
+  syncHeaderHeight();
   syncTopbarScroll();
 }
 
-function backToList(fromPop = false, savedId = null, targetView = 'list') {
+function backToList(fromPop = false, savedId = null, targetView = null) {
+  const dest = targetView || editReturnView || 'list';
   if (!fromPop && history.state && history.state.editId) {
-    pendingLeave = { savedId, targetView };
+    pendingLeave = { savedId, targetView: dest };
     history.back();
     return;
   }
   pendingLeave = null;
+  const savedScroll = listScroll;
   resetForm({ keepDraft: true });
-  if (targetView !== 'list') {
-    show(targetView);
+  editReturnView = 'list';
+  if (dest !== 'list') {
+    show(dest, savedScroll);
     return;
   }
-  show('list', savedId ? 0 : listScroll);
+  show('list', savedId ? 0 : savedScroll);
   if (savedId) {
     requestAnimationFrame(() => {
       const row = document.querySelector(`#list .item[data-id="${CSS.escape(savedId)}"]`);
       if (row) {
-        row.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'center' });
+        const rect = row.getBoundingClientRect();
+        const targetTop = Math.max(0, rect.top + window.scrollY - window.innerHeight / 2 + rect.height / 2);
+        window.scrollTo({ top: targetTop, behavior: reducedMotion.matches ? 'auto' : 'smooth' });
         row.classList.add('just-saved');
-        setTimeout(() => row.classList.remove('just-saved'), 900);
+        setTimeout(() => row.classList.remove('just-saved'), 1150);
       } else {
-        window.scrollTo(0, listScroll);
+        window.scrollTo(0, savedScroll);
       }
     });
   }
@@ -252,7 +335,6 @@ function confirmSheet(message, okLabel = '确定', destructive = true, opts = {}
 // ---------- 移动端键盘收起与视口回正 ----------
 const isTextInput = el => el && ((el.tagName === 'INPUT' && el.type !== 'checkbox' && el.type !== 'file') || el.tagName === 'TEXTAREA');
 
-// 键盘弹起时隐藏底栏，并把保存条抬到键盘上方（iOS 布局视口不随键盘缩小）
 if (window.visualViewport) {
   const vv = window.visualViewport;
   const syncKb = () => {
@@ -300,8 +382,9 @@ $('#carName').addEventListener('keydown', e => {
 
 // ---------- 记账表单 ----------
 $('#typeGrid').innerHTML = TYPES.map(t =>
-  `<button type="button" class="${t.income ? 'has-badge' : ''}" data-type="${t.id}" aria-pressed="${currentType === t.id}">${t.income ? '<span class="tile-badge">收入</span>' : ''}<span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
+  `<button type="button" data-type="${t.id}" data-cat="${t.id}" aria-pressed="${currentType === t.id}">${t.income ? '<span class="tile-badge">收</span>' : ''}<span class="ico-wrap">${iconSVG(t)}</span><span class="lbl">${t.label}</span></button>`
 ).join('');
+
 $('#typeGrid').addEventListener('click', e => {
   const b = e.target.closest('button');
   if (!b) return;
@@ -325,6 +408,7 @@ $('#typeGrid').addEventListener('click', e => {
     }
     recalcFuel();
   }
+  updateOdoLive();
   saveDraftDebounced();
 });
 
@@ -341,12 +425,195 @@ function setType(type) {
   fuelWrap.classList.toggle('collapsed', !isFuel);
   fuelWrap.inert = !isFuel;
   fuelWrap.setAttribute('aria-hidden', String(!isFuel));
-  $('#amountLabel').textContent = t.income ? '收入' : '金额';
+  $('#amountFrame').dataset.cat = type;
+  $('#amountLabel').textContent = t.income ? '收入金额' : '金额';
+  $('#amountTypePill').textContent = t.income ? `${t.label} · 收入` : t.label;
   $('#amountBox').classList.toggle('is-income', !!t.income);
   markAuto();
   clearErrors();
   updateOdoHint();
   if (isFuel) prefillFuelPrice();
+  syncAmountClear();
+  renderNoteChips();
+  updateOdoLive();
+}
+
+function syncAmountClear() {
+  $('#amountClear').hidden = !F.amount.value.trim();
+}
+
+$('#amountBox').addEventListener('click', e => {
+  if (!e.target.closest('button, input, label')) F.amount.focus();
+});
+
+$('#amountClear').addEventListener('click', () => {
+  F.amount.value = '';
+  fuelEdited = fuelEdited.filter(x => x !== 'amount');
+  if (currentType === 'fuel') {
+    if (fuelEdited.length === 2) derived = FUEL_KEYS.find(x => !fuelEdited.includes(x));
+    else if (derived !== 'amount') recalcFuel();
+    markAuto();
+  }
+  syncAmountClear();
+  clearBoxError(F.amount);
+  updateOdoLive();
+  saveDraftDebounced();
+  F.amount.focus();
+});
+
+// 快捷日期胶囊（今天 / 昨天）
+function syncQuickDateChips() {
+  const val = F.date.value;
+  const t0 = dateOffset(0);
+  const t1 = dateOffset(-1);
+  document.querySelectorAll('.quick-date-group .quick-chip').forEach(btn => {
+    const off = Number(btn.dataset.dateOffset);
+    const active = (off === 0 && val === t0) || (off === -1 && val === t1);
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+document.querySelector('.quick-date-group').addEventListener('click', e => {
+  const btn = e.target.closest('.quick-chip');
+  if (!btn) return;
+  F.date.value = dateOffset(Number(btn.dataset.dateOffset));
+  syncQuickDateChips();
+  clearBoxError(F.date);
+  updateOdoLive();
+  saveDraftDebounced();
+});
+F.date.addEventListener('change', () => {
+  syncQuickDateChips();
+  updateOdoLive();
+});
+
+// 智能历史常用备注标签（基于用户真实历史记录按当前类别动态提取）
+function renderNoteChips() {
+  const wrap = $('#noteChips');
+  const counts = new Map();
+  for (const r of records) {
+    if (r.type !== currentType) continue;
+    const n = (r.note || '').trim();
+    if (!n) continue;
+    const prev = counts.get(n);
+    if (prev) prev.count += 1;
+    else counts.set(n, { note: n, count: 1, latest: r.date });
+  }
+  const top = [...counts.values()]
+    .sort((a, b) => b.count - a.count || b.latest.localeCompare(a.latest))
+    .slice(0, 6);
+  if (!top.length) {
+    wrap.hidden = true;
+    wrap.innerHTML = '';
+    return;
+  }
+  const cur = F.note.value.trim();
+  wrap.hidden = false;
+  wrap.innerHTML = top.map(x => {
+    const active = cur === x.note;
+    return `<button type="button" class="note-chip${active ? ' active' : ''}" data-cat="${esc(currentType)}" data-note="${esc(x.note)}" aria-pressed="${active}">${esc(x.note)}</button>`;
+  }).join('');
+}
+function syncNoteChipsActive() {
+  const cur = F.note.value.trim();
+  document.querySelectorAll('#noteChips .note-chip').forEach(btn => {
+    const active = btn.dataset.note === cur;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  });
+}
+$('#noteChips').addEventListener('click', e => {
+  const btn = e.target.closest('.note-chip');
+  if (!btn) return;
+  const val = btn.dataset.note;
+  F.note.value = F.note.value.trim() === val ? '' : val;
+  syncNoteChipsActive();
+  clearBoxError(F.note);
+  saveDraftDebounced();
+});
+F.note.addEventListener('input', syncNoteChipsActive);
+
+// 实时里程差与预估本箱油耗预览
+function updateOdoLive() {
+  const bar = $('#odoLive');
+  const odo = num(F.odometer.value);
+  if (!(odo > 0) || !Number.isInteger(odo)) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  const curDate = F.date.value || today();
+  const curCreated = editing ? (editing.createdAt || 0) : Date.now();
+  const excludeId = editing ? editing.id : null;
+  const cmp = (a, b) => a.date.localeCompare(b.date) || (a.createdAt || 0) - (b.createdAt || 0);
+  const probe = { date: curDate, createdAt: curCreated };
+
+  const orderedOdo = records
+    .filter(r => r.odometer > 0 && (!excludeId || r.id !== excludeId))
+    .sort(cmp);
+  const prev = orderedOdo.filter(r => cmp(r, probe) < 0).pop();
+  const next = orderedOdo.find(r => cmp(r, probe) > 0);
+
+  const pills = [];
+  if (prev) {
+    const diff = odo - prev.odometer;
+    if (diff < 0) {
+      pills.push(`<span class="odo-pill warn">比 ${prev.date.slice(5)} 少 ${Math.abs(diff).toLocaleString('zh-CN')} km，请核对</span>`);
+    } else {
+      pills.push(`<span class="odo-pill ok">较上次 +${diff.toLocaleString('zh-CN')} km</span>`);
+    }
+  }
+  if (next && odo > next.odometer) {
+    const diff = odo - next.odometer;
+    pills.push(`<span class="odo-pill warn">比后续 ${next.date.slice(5)} 多 ${diff.toLocaleString('zh-CN')} km</span>`);
+  }
+
+  // 加油模式实时预估本箱油耗（完整还原加满法累加链）
+  if (currentType === 'fuel') {
+    const amt = num(F.amount.value);
+    const pr = num(F.price.value);
+    let l = num(F.liters.value);
+    if (!(l > 0) && amt > 0 && pr > 0) l = round(amt / pr);
+    if (l > 0) {
+      if (F.full.checked) {
+        const byChrono = (a, b) =>
+          a.date.localeCompare(b.date) ||
+          (a.odometer || 0) - (b.odometer || 0) ||
+          (a.createdAt || 0) - (b.createdAt || 0);
+        const priorFuels = records
+          .filter(r => r.type === 'fuel' && r.odometer > 0 && r.liters > 0 && (!excludeId || r.id !== excludeId) && cmp(r, probe) < 0)
+          .sort(byChrono);
+        let base = null, prevFuelOdo = null, accLiters = 0;
+        for (const r of priorFuels) {
+          if (base && (r.odometer < prevFuelOdo || (r.full && r.odometer <= base.odometer))) {
+            base = r.full ? r : null;
+            prevFuelOdo = r.full ? r.odometer : null;
+            accLiters = 0;
+            continue;
+          }
+          if (base) { accLiters += r.liters; prevFuelOdo = r.odometer; }
+          if (r.full) { base = r; prevFuelOdo = r.odometer; accLiters = 0; }
+        }
+        if (base && odo > base.odometer && (!prevFuelOdo || odo >= prevFuelOdo)) {
+          const segDist = odo - base.odometer;
+          const estL100 = ((accLiters + l) / segDist) * 100;
+          if (estL100 > 0 && estL100 < 99) {
+            pills.push(`<span class="odo-pill fuel">预计本箱 ${estL100.toFixed(2)} L/100km</span>`);
+          }
+        }
+      } else {
+        pills.push('<span class="odo-pill">未加满 · 油量将并入下次加满</span>');
+      }
+    }
+  }
+
+  if (!pills.length) {
+    bar.hidden = true;
+    bar.innerHTML = '';
+    return;
+  }
+  bar.hidden = false;
+  bar.innerHTML = pills.join('');
 }
 
 function serializeForm() {
@@ -402,6 +669,7 @@ function restoreDraft() {
     pricePrefilled = false;
     fuelEdited = FUEL_KEYS.filter(k => num(F[k].value) > 0).slice(0, 2);
     derived = fuelEdited.length === 2 ? FUEL_KEYS.find(x => !fuelEdited.includes(x)) : 'liters';
+    syncQuickDateChips();
     setType(t);
     return hasUnsavedInput();
   } catch {
@@ -475,10 +743,14 @@ function clearBoxError(target) {
 form.addEventListener('input', e => {
   saveDraftDebounced();
   clearBoxError(e.target);
+  if (e.target === F.amount) syncAmountClear();
+  if (e.target === F.date) { syncQuickDateChips(); updateOdoLive(); }
+  if (e.target === F.odometer) updateOdoLive();
 });
 form.addEventListener('change', e => {
   saveDraftDebounced();
   clearBoxError(e.target);
+  if (e.target === F.full) updateOdoLive();
 });
 
 function getLatestOdometer(excludeId = null) {
@@ -525,6 +797,7 @@ function recalcFuel() {
       if (derived === 'price') pricePrefilled = false;
       F[derived].value = '';
     }
+    syncAmountClear();
     return;
   }
   const out = derived === 'amount' ? v.price * v.liters
@@ -534,6 +807,7 @@ function recalcFuel() {
     if (derived === 'price') pricePrefilled = false;
     F[derived].value = round(out);
   }
+  syncAmountClear();
 }
 
 FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
@@ -556,6 +830,7 @@ FUEL_KEYS.forEach(k => F[k].addEventListener('input', () => {
   }
   markAuto();
   recalcFuel();
+  updateOdoLive();
 }));
 
 function resetForm({ keepDraft = false } = {}) {
@@ -571,14 +846,16 @@ function resetForm({ keepDraft = false } = {}) {
   $('#deleteBtn').hidden = true;
   $('#saveBtn').textContent = '保存';
   if (keepDraft && restoreDraft()) return true;
+  syncQuickDateChips();
   setType(savedType());
   return false;
 }
 
-function startEdit(id) {
+function startEdit(id, returnView = 'list') {
   const r = records.find(x => x.id === id);
   if (!r) return;
   listScroll = window.scrollY;
+  editReturnView = returnView;
   editing = r;
   pricePrefilled = false;
   derived = r.price > 0 ? 'liters' : 'price';
@@ -593,6 +870,7 @@ function startEdit(id) {
   F.note.value = r.note || '';
   $('#deleteBtn').hidden = false;
   $('#saveBtn').textContent = '保存修改';
+  syncQuickDateChips();
   setType(r.type);
   editSnapshot = serializeForm();
   if (history.state && history.state.editId) history.replaceState({ editId: id }, '');
@@ -721,7 +999,7 @@ async function saveRecord() {
 
 $('#saveBtn').addEventListener('click', saveRecord);
 
-async function requestLeaveEdit(fromPop = false, targetView = 'list') {
+async function requestLeaveEdit(fromPop = false, targetView = null) {
   if (pendingLeave) return;
   if (editing && serializeForm() !== editSnapshot) {
     const ok = await confirmSheet('修改还没保存，确定放弃吗？', '放弃修改', true);
@@ -816,7 +1094,7 @@ $('#periodBar').addEventListener('click', e => {
 function renderFilterBar() {
   const pills = [{ id: '', label: '全部' }, ...TYPES.map(t => ({ id: t.id, label: t.label }))];
   $('#filterBar').innerHTML = pills.map(p =>
-    `<button type="button" class="pill${filterType === p.id ? ' active' : ''}" data-filter="${p.id}" aria-pressed="${filterType === p.id}">${p.label}</button>`
+    `<button type="button" class="pill${filterType === p.id ? ' active' : ''}" data-filter="${p.id}"${p.id ? ` data-cat="${p.id}"` : ''} aria-pressed="${filterType === p.id}">${p.id ? '<span class="pill-dot" aria-hidden="true"></span>' : ''}${p.label}</button>`
   ).join('');
   syncFilterFade();
 }
@@ -847,7 +1125,7 @@ $('#filterBar').addEventListener('click', e => {
   if (!b) return;
   filterType = b.dataset.filter;
   syncFilterPills();
-  b.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
+  centerHorizontalChild($('#filterBar'), b);
   renderList();
 });
 
@@ -862,6 +1140,13 @@ function clearListFilters() {
   syncFilterPills();
 }
 
+$('#listSummary').addEventListener('click', e => {
+  if (e.target.closest('[data-action="reset-filter"]')) {
+    clearListFilters();
+    renderList();
+  }
+});
+
 $('#list').addEventListener('click', e => {
   if (e.target.closest('[data-go="add"]')) return show('add');
   if (e.target.closest('[data-action="retry-init"]')) return initApp();
@@ -871,11 +1156,58 @@ $('#list').addEventListener('click', e => {
     return;
   }
   const b = e.target.closest('.item');
-  if (b) startEdit(b.dataset.id);
+  if (b) startEdit(b.dataset.id, 'list');
 });
+
+function renderListSummary(list, hasFilter) {
+  const box = $('#listSummary');
+  if (!list.length) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  const out = list.filter(r => !isIncome(r)).reduce((a, r) => a + r.amount, 0);
+  const inc = list.filter(isIncome).reduce((a, r) => a + r.amount, 0);
+  const onlyIncome = out === 0 && inc > 0;
+  const isFuelFocus = filterType === 'fuel' || (hasFilter && list.every(r => r.type === 'fuel'));
+
+  let label = hasFilter ? `筛选结果 · ${list.length} 笔` : `全部记录 · ${list.length} 笔`;
+  if (filterType && !searchQuery.trim() && !filterPeriod) {
+    label = `${typeOf(filterType).label} · 共 ${list.length} 笔`;
+  }
+
+  const mainVal = onlyIncome
+    ? `<span class="summary-main is-in">${moneyHTML(inc, '+')}</span>`
+    : `<span class="summary-main">${moneyHTML(out)}</span>`;
+
+  const subParts = [];
+  if (!onlyIncome && inc > 0) {
+    subParts.push(`<span class="inc">收入 +${money(inc)}</span>`);
+    subParts.push(`<span>净支出 ${money(out - inc)}</span>`);
+  }
+  if (isFuelFocus) {
+    const totalLiters = list.reduce((a, r) => a + (r.liters > 0 ? r.liters : 0), 0);
+    if (totalLiters > 0) {
+      subParts.push(`<span class="fuel-stat">${round(totalLiters, 1)} L</span>`);
+      subParts.push(`<span>均价 ¥${(out / totalLiters).toFixed(2)}/L</span>`);
+    }
+  }
+
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="summary-top">
+      <span class="summary-label">${esc(label)}</span>
+      ${hasFilter ? '<button type="button" class="summary-reset" data-action="reset-filter">重置筛选</button>' : ''}
+    </div>
+    <div class="summary-metrics">
+      ${mainVal}
+      ${subParts.length ? `<span class="summary-sub">${subParts.join('')}</span>` : ''}
+    </div>`;
+}
 
 function renderList() {
   const q = searchQuery.trim().toLowerCase();
+  const hasFilter = Boolean(filterType || filterPeriod || q);
   const list = records.filter(r => {
     if (filterType && r.type !== filterType) return false;
     if (filterPeriod && !r.date.startsWith(filterPeriod)) return false;
@@ -887,6 +1219,7 @@ function renderList() {
       || r.amount.toFixed(2).includes(q)
       || String(r.amount).includes(q);
   });
+  renderListSummary(list, hasFilter);
   if (!list.length) {
     $('#list').innerHTML = records.length
       ? '<div class="empty">没有匹配的记录<br><button type="button" class="btn empty-btn" data-action="reset-filter">清除筛选条件</button></div>'
@@ -894,9 +1227,7 @@ function renderList() {
     return;
   }
   const todayStr = today();
-  const yd = new Date();
-  yd.setDate(yd.getDate() - 1);
-  const yesterdayStr = fmtLocalDate(yd);
+  const yesterdayStr = dateOffset(-1);
 
   const groups = new Map();
   for (const r of list) {
@@ -915,19 +1246,22 @@ function renderList() {
       const sub = [fmtDay(r.date, todayStr, yesterdayStr)];
       if (r.type === 'fuel') {
         if (r.price > 0) sub.push(`¥${Number(r.price).toFixed(2)}/L`);
-        if (r.liters > 0) sub.push(`${r.liters}L${r.full ? ' 满' : ''}`);
+        if (r.liters > 0) sub.push(`${r.liters}L`);
       } else if (r.odometer) {
         sub.push(`${r.odometer.toLocaleString('zh-CN')}km`);
       }
+      const fullBadge = r.type === 'fuel' && r.full ? '<span class="full-badge">满</span>' : '';
       const fuelTag = seg ? `<span class="fuel-tag">${seg.l100.toFixed(2)} L/100km</span>` : '';
       html += `<button type="button" class="item" data-id="${esc(r.id)}">
-        <span class="ico${isIncome(r) ? ' is-in' : ''}">${iconSVG(t)}</span>
+        <span class="ico" data-cat="${esc(r.type)}">${iconSVG(t)}</span>
         <div class="mid">
           <div class="item-title">${esc(t.label)}${r.note ? `<span class="item-note"> · ${esc(r.note)}</span>` : ''}</div>
-          <div class="item-sub"><span class="item-sub-text">${esc(sub.join(' · '))}</span>${fuelTag}</div>
+          <div class="item-sub"><span class="item-sub-text">${esc(sub.join(' · '))}</span>${fullBadge}${fuelTag}</div>
         </div>
-        <span class="amt${isIncome(r) ? ' in' : ''}">${isIncome(r) ? '+' : ''}${money(r.amount)}</span>
-        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        <span class="item-right">
+          <span class="amt${isIncome(r) ? ' in' : ''}">${isIncome(r) ? '+' : ''}${money(r.amount)}</span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </span>
       </button>`;
     }
     html += '</div>';
@@ -1009,12 +1343,14 @@ $('#catList').addEventListener('click', e => {
   dirty.list = false;
   show('list');
   requestAnimationFrame(() => {
-    const activePill = $('#filterBar .pill.active');
-    if (activePill) {
-      activePill.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
-    }
+    centerHorizontalChild($('#filterBar'), $('#filterBar .pill.active'));
     syncFilterFade();
   });
+});
+
+$('#fuelList').addEventListener('click', e => {
+  const row = e.target.closest('.fuel-seg-row');
+  if (row) startEdit(row.dataset.id, 'stats');
 });
 
 function renderCatRows(byType, countByType, total, emptyText) {
@@ -1029,7 +1365,10 @@ function renderCatRows(byType, countByType, total, emptyText) {
     const pct = v / total * 100;
     return `<button type="button" class="cat cat-btn" data-cat="${esc(id)}">
       <div class="top">
-        <span class="cat-name">${t.label}<small class="cat-cnt">${cnt} 笔</small></span>
+        <span class="cat-lead">
+          <span class="cat-ico">${iconSVG(t)}</span>
+          <span class="cat-name">${t.label}<small class="cat-cnt">${cnt} 笔</small></span>
+        </span>
         <span class="cat-val"><b>${money(v)}</b><em>${pct.toFixed(1)}%</em><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></span>
       </div>
       <div class="track"><div class="fill" style="width:${pct.toFixed(1)}%"></div></div>
@@ -1048,7 +1387,8 @@ function renderMonthAndCats(reuseChart = false) {
   const months = lastSummary.months;
   if (selectedMonth >= 0) {
     const mData = months[selectedMonth];
-    $('#chartReadout').innerHTML = `<strong>${selectedMonth + 1}月</strong> ${money(mData.expense)}<button type="button" class="chart-reset" id="clearMonthBtn">看全年</button>`;
+    const incSpan = mData.income > 0 ? `<span class="inc-readout">收 +${money(mData.income)}</span>` : '';
+    $('#chartReadout').innerHTML = `<strong>${selectedMonth + 1}月</strong> ${money(mData.expense)}${incSpan}<button type="button" class="chart-reset" id="clearMonthBtn">看全年</button>`;
     $('#catHeading').textContent = `${selectedMonth + 1}月分类支出`;
     renderCatRows(mData.byType, mData.countByType, mData.expense, `${selectedMonth + 1}月暂无支出`);
   } else {
@@ -1087,28 +1427,28 @@ function renderStats() {
   ];
 
   const fuelCard = avg
-    ? { val: `${avg.l100.toFixed(2)}<small> L/100km</small>`, sub: `<span class="kpi-chip">油费 ¥${avg.costPerKm.toFixed(2)}/km</span><span class="kpi-chip">${segs.length} 段实测</span>` }
+    ? { val: `${avg.l100.toFixed(2)}<small>L/100km</small>`, sub: `<span class="kpi-chip">油费 ¥${avg.costPerKm.toFixed(2)}/km</span><span class="kpi-chip">${segs.length} 段实测</span>` }
     : est
-      ? { val: `${est.l100.toFixed(2)}<small> L/100km</small>`, sub: `<span class="kpi-chip">累计估算</span><span class="kpi-chip">油费 ¥${est.costPerKm.toFixed(2)}/km</span>` }
+      ? { val: `${est.l100.toFixed(2)}<small>L/100km</small>`, sub: `<span class="kpi-chip">累计估算</span><span class="kpi-chip">油费 ¥${est.costPerKm.toFixed(2)}/km</span>` }
       : { val: '—', sub: '<span class="kpi-chip">记两次加油后计算</span>' };
 
   const distCard = dist > 0
-    ? { val: `${dist.toLocaleString('zh-CN')}<small> km</small>`, sub: s.expense > 0 ? `<span class="kpi-chip">综合 ¥${(s.expense / dist).toFixed(2)}/km</span>` : `<span class="kpi-chip">共 ${s.expenseCount} 笔</span>` }
+    ? { val: `${dist.toLocaleString('zh-CN')}<small>km</small>`, sub: s.expense > 0 ? `<span class="kpi-chip">综合 ¥${(s.expense / dist).toFixed(2)}/km</span>` : `<span class="kpi-chip">共 ${s.expenseCount} 笔</span>` }
     : { val: '—', sub: '<span class="kpi-chip">记两次里程后计算</span>' };
 
   $('#statsSummary').innerHTML = `
     <div class="kpi-cell kpi-main">
-      <div class="kpi-lbl">${year} 年支出</div>
-      <div class="kpi-val">${money(s.expense)}</div>
+      <div class="kpi-lbl">${year} 年总支出</div>
+      <div class="kpi-val">${moneyHTML(s.expense)}</div>
       <div class="kpi-sub">${mainSub.join('')}</div>
     </div>
     <div class="kpi-cell">
-      <div class="kpi-lbl">百公里油耗</div>
+      <div class="kpi-lbl"><span class="kpi-dot fuel" aria-hidden="true"></span>百公里油耗</div>
       <div class="kpi-val">${fuelCard.val}</div>
       <div class="kpi-sub">${fuelCard.sub}</div>
     </div>
     <div class="kpi-cell">
-      <div class="kpi-lbl">本年里程</div>
+      <div class="kpi-lbl"><span class="kpi-dot dist" aria-hidden="true"></span>本年里程</div>
       <div class="kpi-val">${distCard.val}</div>
       <div class="kpi-sub">${distCard.sub}</div>
     </div>`;
@@ -1123,11 +1463,49 @@ function renderStats() {
 
   renderMonthAndCats();
 
-  $('#fuelList').innerHTML = segs.length
-    ? `<table><thead><tr><th>日期</th><th>里程</th><th>油耗</th><th>油费</th></tr></thead><tbody>${
-        segs.slice().reverse().map(x => `<tr><td>${x.date.slice(5)}</td><td>${x.distance.toLocaleString('zh-CN')} km</td><td class="strong">${x.l100.toFixed(2)} L</td><td>¥${x.costPerKm.toFixed(2)}/km</td></tr>`).join('')
-      }</tbody></table>`
-    : '<p class="hint inner-hint">连续记两次“加满”后生成区间表</p>';
+  // 油耗趋势折线图
+  const trendBox = $('#fuelTrend');
+  if (segs.length >= 2 && avg) {
+    const minL = Math.min(...segs.map(x => x.l100));
+    const maxL = Math.max(...segs.map(x => x.l100));
+    trendBox.innerHTML = `
+      <div class="trend-wrap">
+        <div class="trend-legend">
+          <span>${segs.length} 段加满趋势（L/100km）</span>
+          <span>
+            <span class="trend-pill best"><i></i>最低 ${minL.toFixed(2)}</span>
+            &nbsp;·&nbsp;
+            <span class="trend-pill high"><i></i>最高 ${maxL.toFixed(2)}</span>
+          </span>
+        </div>
+        ${fuelTrendSVG(segs, avg.l100)}
+      </div>`;
+  } else {
+    trendBox.innerHTML = '';
+  }
+
+  // 可点击加满区间列表
+  if (segs.length) {
+    const rowsHtml = segs.slice().reverse().map(x => {
+      let deltaBadge = '';
+      if (segs.length >= 2 && avg) {
+        const diff = x.l100 - avg.l100;
+        if (Math.abs(diff) >= 0.15) {
+          deltaBadge = `<span class="seg-delta ${diff < 0 ? 'good' : 'high'}">${diff > 0 ? '+' : ''}${diff.toFixed(1)}</span>`;
+        }
+      }
+      return `<button type="button" class="fuel-seg-row" data-id="${esc(x.id)}" aria-label="${x.date} 行驶 ${x.distance} 公里，油耗 ${x.l100.toFixed(2)} 升，点击编辑">
+        <span>${x.date.slice(5)}</span>
+        <span class="fuel-seg-dist">${x.distance.toLocaleString('zh-CN')} km</span>
+        <span class="fuel-seg-l100">${x.l100.toFixed(2)} L${deltaBadge}</span>
+        <span class="fuel-seg-cost">¥${x.costPerKm.toFixed(2)}/km</span>
+        <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>`;
+    }).join('');
+    $('#fuelList').innerHTML = `<div class="fuel-seg-list"><div class="fuel-seg-head"><span>日期</span><span>里程</span><span>油耗</span><span>油费</span><span></span></div>${rowsHtml}</div>`;
+  } else {
+    $('#fuelList').innerHTML = '<p class="hint inner-hint">连续记两次“加满”后生成区间趋势与明细</p>';
+  }
 }
 
 // ---------- 设置与备份 ----------
@@ -1168,7 +1546,7 @@ async function renderBackupInfo() {
   const notice = $('#backupNotice');
   const days = t ? Math.floor((Date.now() - t) / 86400000) : 0;
   notice.hidden = !records.length || (t && days < 30);
-  notice.textContent = t ? `已 ${days} 天没备份，去导出 ›` : '还没备份过，去导出 ›';
+  notice.textContent = t ? `已 ${days} 天没备份，建议尽快导出 ›` : '还没有导出过备份，点此前往 ›';
   if (!t) {
     el.className = 'group-note warn';
     el.textContent = '尚未备份，建议每月导出存至文件';
@@ -1277,6 +1655,8 @@ async function refresh() {
   if (activeView === 'stats') { renderStats(); dirty.stats = false; }
   if (activeView === 'settings') renderMetaStrip();
   updateOdoHint();
+  renderNoteChips();
+  updateOdoLive();
   if (!hasUnsavedInput()) prefillFuelPrice();
   renderBackupInfo();
   return true;
@@ -1290,6 +1670,7 @@ async function initApp() {
   renderCarBadge(carName);
   const ok = await refresh();
   document.body.classList.remove('is-loading');
+  syncHeaderHeight();
   if (!ok) {
     dirty.list = false;
     $('#list').innerHTML = '<div class="empty">本地数据库读取失败<br><button type="button" class="btn primary empty-btn" data-action="retry-init">重试</button></div>';

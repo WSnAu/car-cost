@@ -1,5 +1,5 @@
 // 离线缓存：HTML 联网优先更新，静态资源缓存优先；发布新版本时修改 CACHE 版本号即可。
-const CACHE = 'car-cost-v13';
+const CACHE = 'car-cost-v14';
 const ASSETS = [
   './', './index.html', './manifest.json', './css/style.css',
   './js/app.js', './js/db.js', './js/types.js', './js/fuel.js', './js/stats.js', './js/backup.js',
